@@ -1,4 +1,5 @@
 name: Strona www
+# Publikuje site/ (scripts/build-site.mts) na https://dawidthai125.github.io/brd-studio/
 on:
   push:
     branches: [main]
