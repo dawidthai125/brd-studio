@@ -4,6 +4,12 @@ Aplikacja mobilna (iOS i Android) do nagrywania wokalu, miksu i masteringu z Bit
 
 Status: wczesny etap budowy. Repo jest publiczne na czas tworzenia aplikacji, więc **żadnych kluczy ani haseł w kodzie** — tylko w zmiennych środowiskowych i sekretach.
 
+## Zasada: zero kluczy i adresów Supabase w kodzie
+
+- Adres projektu i klucze tylko w zmiennych środowiskowych: lokalnie `.env` (nie trafia do repo, wzór w `.env.example`), w CI i przy budowie aplikacji – sekrety.
+- `scripts/check-secrets.sh` szuka adresów `*.supabase.co`, kluczy (JWT, `sb_publishable_`, `sb_secret_`), kluczy prywatnych i haseł w adresach baz.
+- Uruchamia się przy każdym pushu i pull requeście (GitHub Actions) oraz przed commitem po `bash scripts/install-hooks.sh`.
+
 ## Model płatności
 
 | Element | Zasada |
