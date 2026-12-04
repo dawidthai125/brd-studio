@@ -59,9 +59,16 @@ export function onAuth(fn: () => void) {
 // Zwraca true, gdy konto założono, ale trzeba jeszcze potwierdzić e-mail (brak sesji po rejestracji).
 export async function signInEmail(email: string, password: string, register: boolean): Promise<boolean> {
   if (DEMO) { const s = load(); s.user = email; save(s); changed(); return false }
-  const r = register ? await supabase!.auth.signUp({ email, password }) : await supabase!.auth.signInWithPassword({ email, password })
+  const r = register ? await supabase!.auth.signUp({ email, password, options: { emailRedirectTo: CONFIRMED_URL } }) : await supabase!.auth.signInWithPassword({ email, password })
   if (r.error) throw r.error
   return register && !r.data.session
+}
+// Link potwierdzający z maila prowadzi na stronę „E-mail potwierdzony” (też Site URL w Supabase Auth).
+const CONFIRMED_URL = 'https://dawidthai125.github.io/brd-studio/konto-potwierdzone.html'
+export async function resendConfirmation(email: string) {
+  if (DEMO) return
+  const { error } = await supabase!.auth.resend({ type: 'signup', email, options: { emailRedirectTo: CONFIRMED_URL } })
+  if (error) throw error
 }
 export async function signInProvider(provider: 'apple' | 'google') {
   if (DEMO) { const s = load(); s.user = provider === 'apple' ? 'Apple ID' : 'Google'; save(s); changed(); return }

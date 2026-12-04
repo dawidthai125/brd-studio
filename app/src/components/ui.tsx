@@ -47,6 +47,7 @@ const PL: [RegExp, string][] = [
   [/invalid login credentials/i, 'Zły e-mail lub hasło.'],
   [/user already registered|already been registered/i, 'Konto z tym e-mailem już istnieje – zaloguj się.'],
   [/email not confirmed/i, 'Potwierdź e-mail – kliknij link, który wysłaliśmy na Twoją skrzynkę.'],
+  [/token has expired|otp.*(expired|invalid)|invalid.*(token|otp)/i, 'Link wygasł albo był już użyty. Wyślij nowy link.'],
   [/password should be at least/i, 'Hasło musi mieć co najmniej 8 znaków.'],
   [/(unable to validate email|invalid format|email address .* is invalid)/i, 'Nieprawidłowy adres e-mail.'],
   [/rate limit|too many requests|for security purposes/i, 'Za dużo prób. Spróbuj ponownie za chwilę.'],

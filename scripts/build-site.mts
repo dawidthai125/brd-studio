@@ -48,6 +48,13 @@ page('usuwanie-konta.html', 'Usuwanie konta', `<h1>Usuwanie konta BRD Studio</h1
 <section><h2>Co usuwamy</h2><p>Konto, projekty, nagrania wokalu, bity, miksy, mastery, historię i saldo BRD Coins. Kopie zapasowe wygasają najpóźniej po 30 dniach. Dane o płatnościach możemy przechowywać dłużej, jeśli wymaga tego prawo podatkowe.</p></section>
 <section><h2>Subskrypcja</h2><p>Usunięcie konta nie anuluje subskrypcji w sklepie. Anuluj ją w ustawieniach App Store albo Google Play.</p></section>`)
 
+// Strona po kliknięciu linku potwierdzającego z maila (Site URL i emailRedirectTo w Supabase Auth).
+page('konto-potwierdzone.html', 'E-mail potwierdzony', `<div id="ok"><h1>E-mail potwierdzony</h1>
+<p class="lead">Twoje konto BRD Studio jest aktywne. Wróć do aplikacji i zaloguj się tym e-mailem i hasłem.</p></div>
+<div id="err" hidden><h1>Link wygasł albo był już użyty</h1>
+<p class="lead">Otwórz aplikację BRD Studio, wybierz „Użyj e-maila”, spróbuj się zalogować i dotknij „Wyślij link ponownie”. Jeśli logowanie już działa – konto jest potwierdzone.</p></div>
+<script>if (/error/.test(location.hash + location.search)) { document.getElementById('ok').hidden = true; document.getElementById('err').hidden = false }</script>`)
+
 fs.writeFileSync(path.join(out, 'icon.svg'), logo.replace('width="40" height="40" ', 'xmlns="http://www.w3.org/2000/svg" ').replace('<svg x=', '<svg xmlns="http://www.w3.org/2000/svg" x='))
 fs.writeFileSync(path.join(out, 'style.css'), `:root{--bg:#0A0A0F;--card:#14141C;--line:#24243A;--text:#F5F5FA;--muted:#9C9CB4;--grad:linear-gradient(135deg,#FF2E63,#FF8A00)}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}

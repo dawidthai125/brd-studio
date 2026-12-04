@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Mail } from 'lucide-react'
-import { signInEmail, signInProvider, startDemo } from '../lib/api'
+import { resendConfirmation, signInEmail, signInProvider, startDemo } from '../lib/api'
 import { DEMO } from '../lib/supabase'
 import { APPLE_AVAILABLE, GOOGLE_AVAILABLE, LoginCancelled } from '../lib/social'
 import { errText, useToast } from '../components/ui'
@@ -18,7 +18,7 @@ export default function Login() {
   useEffect(() => {
     if (sessionStorage.getItem('brd-konto-usuniete')) { sessionStorage.removeItem('brd-konto-usuniete'); toast('Konto i wszystkie Twoje dane zostały usunięte.') }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  const [mode, setMode] = useState<'start' | 'email'>('start')
+  const [mode, setMode] = useState<'start' | 'email' | 'code'>('start')
   const [register, setRegister] = useState(false)
   const [email, setEmail] = useState('')
   const [pass, setPass] = useState('')
@@ -26,7 +26,11 @@ export default function Login() {
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true)
-    try { await fn() } catch (e) { if (!(e instanceof LoginCancelled)) toast(errText(e), true) } finally { setBusy(false) }
+    try { await fn() } catch (e) {
+      if (e instanceof LoginCancelled) return
+      toast(errText(e), true)
+      if (/email not confirmed/i.test(String((e as Error)?.message))) setMode('code')
+    } finally { setBusy(false) }
   }
 
   return (
@@ -43,9 +47,18 @@ export default function Login() {
           <button className="btn ghost block" onClick={() => setMode('email')}><Mail size={18} />Użyj e-maila</button>
           {DEMO && <button className="btn ghost block small" onClick={() => run(startDemo)}>Wejdź w trybie demo</button>}
         </div>
+      ) : mode === 'code' ? (
+        <div className="card">
+          <p style={{ marginTop: 0 }}><b>Potwierdź e-mail</b></p>
+          <p className="small muted">Wysłaliśmy link na <b>{email}</b>. Kliknij go (otworzy się strona „E-mail potwierdzony”), wróć tutaj i zaloguj się. Link jest ważny przez godzinę – sprawdź też folder Spam.</p>
+          <div className="spacer" />
+          <button className="btn primary block" disabled={busy} onClick={() => void run(async () => { await signInEmail(email, pass, false) })}>Potwierdziłem – zaloguj</button>
+          <button className="btn ghost block" disabled={busy} onClick={() => void run(async () => { await resendConfirmation(email); toast('Wysłaliśmy nowy link.') })}>Wyślij link ponownie</button>
+          <button className="btn ghost block" onClick={() => setMode('email')}>Wróć</button>
+        </div>
       ) : (
         <form className="card" onSubmit={(e) => { e.preventDefault(); void run(async () => {
-          if (await signInEmail(email, pass, register)) { toast('Sprawdź skrzynkę i kliknij link potwierdzający. Jeśli masz już konto na ten e-mail – po prostu się zaloguj.'); setRegister(false) }
+          if (await signInEmail(email, pass, register)) { toast('Konto założone – potwierdź e-mail linkiem z maila.'); setRegister(false); setMode('code') }
         }) }}>
           <div className="seg">
             <button type="button" className={!register ? 'on' : ''} onClick={() => setRegister(false)}>Logowanie</button>
