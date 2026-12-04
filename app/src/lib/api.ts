@@ -55,6 +55,12 @@ export async function signOut() {
   if (DEMO) { const s = load(); s.user = null; save(s); changed(); return }
   await supabase!.auth.signOut()
 }
+export async function deleteAccount() {
+  if (DEMO) { localStorage.removeItem(LS); blobs.clear(); changed(); return }
+  const { data, error } = await supabase!.functions.invoke('account-delete', { body: { confirm: 'USUŃ' } })
+  if (error || !data?.ok) throw new Error('Nie udało się usunąć konta. Spróbuj ponownie.')
+  await supabase!.auth.signOut()
+}
 export async function startDemo() { const s = load(); s.user = 'demo@brd.studio'; save(s); changed() }
 
 // ---------- subskrypcja i monety ----------
