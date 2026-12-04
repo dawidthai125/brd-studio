@@ -21,3 +21,4 @@ android/app/build/
 *.mp3
 *.tsbuildinfo
 __pycache__/
+site/
