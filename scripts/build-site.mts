@@ -1,5 +1,5 @@
 // Buduje statyczną stronę firmy (GitHub Pages) z tych samych tekstów co aplikacja: app/src/legal.ts.
-// Uruchom: node scripts/build-site.mts  → katalog site/
+// Uruchom: node scripts/build-site.mts  → katalog site/. Hosting: Vercel (projekt brd-studio, vercel.json) i GitHub Pages.
 import fs from 'node:fs'
 import path from 'node:path'
 import { OWNER, PRIVACY, TERMS, UPDATED, type Doc } from '../app/src/legal.ts'
