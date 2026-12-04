@@ -121,6 +121,31 @@ export default function Studio() {
     return () => document.removeEventListener('visibilitychange', onHide)
   }, [recState]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Nagranie czekające na wysyłkę: nieudany zapis (np. brak sieci w tle) nie może zgubić podejścia.
+  type PendingTake = { blob: Blob; meta: Record<string, unknown>; msg: string; left: boolean; deferred: boolean }
+  const [pending, setPending] = useState<PendingTake | null>(null)
+  const [pendingBusy, setPendingBusy] = useState(false)
+  const saveTake = async (p: PendingTake) => {
+    setPendingBusy(true)
+    try {
+      const t = await uploadAsset(p.blob, 'take', id, p.meta, 'record')
+      setPending(null)
+      setMainId(t.id); localStorage.setItem(mainKey(id), t.id)
+      toast(p.left ? 'Nagrywanie zatrzymane, bo wyszedłeś z aplikacji. ' + p.msg : p.msg)
+    } catch (e) {
+      setPending({ ...p, deferred: false })
+      toast(`Nie udało się wysłać nagrania (${errText(e)}). Nagranie czeka – możesz zapisać je ponownie.`, true)
+    } finally { setPendingBusy(false) }
+  }
+  // wysyłka odłożona z tła: po powrocie do aplikacji; nieudana: po odzyskaniu internetu albo przyciskiem
+  useEffect(() => {
+    if (!pending || pendingBusy) return
+    const retry = () => { if (!document.hidden && navigator.onLine) void saveTake(pending) }
+    if (pending.deferred) { retry(); document.addEventListener('visibilitychange', retry) }
+    window.addEventListener('online', retry)
+    return () => { document.removeEventListener('visibilitychange', retry); window.removeEventListener('online', retry) }
+  }, [pending, pendingBusy]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const stopRec = async () => {
     if (!rec.current || recState !== 'on') return
     setRecState('saving')
@@ -129,14 +154,13 @@ export default function Studio() {
       const latency = rec.current.latency, bleed = rec.current.bleedDb
       rec.current.close()
       const buf = await loadBuffer(blob)
-      const t = await uploadAsset(blob, 'take', id, { name: `Podejście ${nextTakeNo(takes)}`, duration: Math.round(buf.duration * 10) / 10, latency, ...(bleed ? { bleed_removed_db: bleed } : {}) }, 'record')
-      setMainId(t.id); localStorage.setItem(mainKey(id), t.id)
-      const msg = bleed ? `Nagranie zapisane. Usunięto bit z mikrofonu (−${bleed} dB).` : 'Nagranie zapisane'
-      if (!leftApp.current) toast(msg)
-      else { // pokaż dopiero po powrocie do aplikacji
-        const show = () => { if (document.hidden) return; document.removeEventListener('visibilitychange', show); toast('Nagrywanie zatrzymane, bo wyszedłeś z aplikacji. ' + msg) }
-        if (document.hidden) document.addEventListener('visibilitychange', show); else show()
+      const p: PendingTake = {
+        blob, left: leftApp.current, deferred: false,
+        meta: { name: `Podejście ${nextTakeNo(takes)}`, duration: Math.round(buf.duration * 10) / 10, latency, ...(bleed ? { bleed_removed_db: bleed } : {}) },
+        msg: bleed ? `Nagranie zapisane. Usunięto bit z mikrofonu (−${bleed} dB).` : 'Nagranie zapisane',
       }
+      // W tle system może odciąć sieć – wyślij dopiero po powrocie do aplikacji (efekt wyżej).
+      if (document.hidden) setPending({ ...p, deferred: true }); else await saveTake(p)
     } catch (e) { toast(errText(e), true) } finally { setRecState('idle'); setRecT(0); setLevel(0); leftApp.current = false }
   }
 
@@ -246,6 +270,12 @@ export default function Studio() {
         </div>
         <div className="row small" style={{ marginTop: 10 }}><span className="grow"><b>Usuń bit z mikrofonu</b><br /><span className="muted">Gdy nagrywasz bez słuchawek, odejmuje bit, który wpadł do nagrania.</span></span>
           <Switch on={bleedOn} onChange={(v) => { setBleedOn(v); setRemoveBleed(v) }} /></div>
+        {pending && (
+          <div className="list-item" style={{ padding: 10, marginTop: 16 }}>
+            <div className="grow"><div className="item-title small">{String(pending.meta.name)} – niezapisane</div><div className="item-sub">Nagranie jest w telefonie, czeka na wysłanie.</div></div>
+            <button className="btn sm primary" disabled={pendingBusy} onClick={() => void saveTake(pending)}>{pendingBusy ? <Loader2 size={16} className="spin" /> : 'Zapisz ponownie'}</button>
+          </div>
+        )}
         {takes.length > 0 && <div className="section-title" style={{ marginTop: 16 }}>Podejścia</div>}
         {takes.map((t) => (
           <div key={t.id} className="list-item" style={{ padding: 10 }}>
