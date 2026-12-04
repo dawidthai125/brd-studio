@@ -76,14 +76,15 @@ export async function signInProvider(provider: 'apple' | 'google') {
 }
 export async function signOut() {
   if (DEMO) { const s = load(); s.user = null; save(s); changed(); return }
-  // Komunikat pokaże ekran startowy (po wylogowaniu Konto znika razem z powiadomieniami).
-  sessionStorage.setItem('brd-konto-usuniete', '1')
   await supabase!.auth.signOut()
 }
 export async function deleteAccount() {
   if (DEMO) { localStorage.removeItem(LS); blobs.clear(); changed(); return }
   const { data, error } = await supabase!.functions.invoke('account-delete', { body: { confirm: 'USUŃ' } })
   if (error || !data?.ok) throw new Error('Nie udało się usunąć konta. Spróbuj ponownie.')
+  // Komunikat pokaże ekran startowy (po wylogowaniu Konto znika razem z powiadomieniami).
+  // Tylko tutaj – zwykłe „Wyloguj” nie może mówić, że konto usunięto.
+  sessionStorage.setItem('brd-konto-usuniete', '1')
   await supabase!.auth.signOut()
 }
 export async function startDemo() { const s = load(); s.user = 'demo@brd.studio'; save(s); changed() }
