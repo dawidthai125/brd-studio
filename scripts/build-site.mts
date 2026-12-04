@@ -18,6 +18,7 @@ function page(file: string, title: string, body: string) {
   fs.writeFileSync(path.join(out, file), `<!doctype html>
 <html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)} – BRD Studio</title><meta name="description" content="BRD Studio – aplikacja do nagrywania wokalu na bicie, miksu, BRD TUNE i masteringu.">
+<meta name="google-site-verification" content="90EBf2ZBgGimvIaCowUOnXjrrPPQF8q8WJxaDw01P94">
 <link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css"></head>
 <body><header><a class="brand" href="index.html">${logo}<span>BRD Studio</span></a><nav>${links}</nav></header>
 <main>${body}</main>
