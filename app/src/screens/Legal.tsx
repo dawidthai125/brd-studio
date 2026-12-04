@@ -1,0 +1,118 @@
+// Regulamin i Polityka prywatności. PROJEKT do sprawdzenia przez prawnika przed publikacją.
+// Pola w nawiasach kwadratowych uzupełnia właściciel (dane firmy).
+import { useLocation } from 'react-router-dom'
+import { TopBar } from '../components/ui'
+
+export const OWNER = {
+  name: '[NAZWA FIRMY / IMIĘ I NAZWISKO]',
+  address: '[ADRES]',
+  nip: '[NIP]',
+  email: '[E-MAIL KONTAKTOWY]',
+}
+const UPDATED = '[DATA]'
+
+type Doc = { title: string; sections: [string, string[]][] }
+
+const TERMS: Doc = {
+  title: 'Regulamin',
+  sections: [
+    ['1. Kto świadczy usługę', [
+      `Aplikację BRD Studio udostępnia ${OWNER.name}, ${OWNER.address}, NIP ${OWNER.nip}, kontakt: ${OWNER.email} („my”).`,
+      'Regulamin określa zasady korzystania z aplikacji na iOS i Androida. Korzystając z aplikacji, akceptujesz regulamin.',
+    ]],
+    ['2. Co robi aplikacja', [
+      'BRD Studio służy do nagrywania wokalu na bicie, miksu, strojenia wokalu BRD TUNE, masteringu oraz generowania bitów z opisu.',
+      'Do korzystania potrzebne jest konto (e-mail, Apple albo Google) i urządzenie z mikrofonem.',
+    ]],
+    ['3. Subskrypcja', [
+      'Pełny dostęp wymaga subskrypcji BRD Studio. Nowa subskrypcja zaczyna się od 3 dni okresu próbnego bez opłat, potem kosztuje 39,99 zł miesięcznie.',
+      'Płatność i odnawianie obsługuje App Store albo Google Play. Subskrypcja odnawia się automatycznie, dopóki nie anulujesz jej w ustawieniach sklepu najpóźniej 24 godziny przed końcem okresu.',
+      'Anulowanie w okresie próbnym oznacza brak opłaty. Usunięcie aplikacji lub konta nie anuluje subskrypcji w sklepie.',
+      'Zwroty płatności rozpatruje sklep (Apple lub Google) według swoich zasad.',
+    ]],
+    ['4. BRD Coins', [
+      'BRD Coins to jednostki w aplikacji do generowania bitów: 1 moneta = 1 wygenerowany bit.',
+      'Za każdy opłacony miesiąc subskrypcji dostajesz 10 BRD Coins. W okresie próbnym monety nie są przyznawane.',
+      'Z aktywną subskrypcją możesz dokupić pakiety: 10 BRD Coins za 14,99 zł albo 50 BRD Coins za 39,99 zł.',
+      'Monety nie mają wartości pieniężnej, nie podlegają wymianie na pieniądze ani przeniesieniu na inne konto. Przepadają przy usunięciu konta.',
+      'Jeśli generowanie bitu się nie uda, moneta wraca automatycznie.',
+    ]],
+    ['5. Prawo odstąpienia', [
+      'Subskrypcja i BRD Coins to treści cyfrowe dostarczane od razu po zakupie. Kupując, zgadzasz się na rozpoczęcie świadczenia przed upływem 14 dni i przyjmujesz do wiadomości, że tracisz prawo odstąpienia od umowy w zakresie już dostarczonych treści.',
+      'Nie ogranicza to Twoich praw z tytułu niezgodności treści cyfrowej z umową.',
+    ]],
+    ['6. Twoje nagrania i bity', [
+      'Nagrania, miksy i mastery, które tworzysz, należą do Ciebie. Udzielasz nam tylko zgody na ich przechowywanie i przetwarzanie w celu działania aplikacji.',
+      'Bity wygenerowane w aplikacji możesz wykorzystywać w swoich utworach, także komercyjnie. Bity tworzy model AI, więc podobne brzmienia mogą powstać też u innych osób; nie gwarantujemy wyłączności.',
+      'Nie wolno wgrywać cudzych utworów, do których nie masz praw, ani treści niezgodnych z prawem.',
+    ]],
+    ['7. Odpowiedzialność i dostępność', [
+      'Dbamy o ciągłość działania, ale mogą zdarzyć się przerwy techniczne. Rób kopie ważnych nagrań – możesz je eksportować w każdej chwili.',
+      'Możemy zawiesić lub usunąć konto, które łamie regulamin albo prawo.',
+    ]],
+    ['8. Reklamacje i kontakt', [
+      `Reklamacje i pytania wysyłaj na ${OWNER.email}. Odpowiadamy w ciągu 14 dni.`,
+      'Sprawy płatności możesz zgłaszać także bezpośrednio w App Store albo Google Play.',
+    ]],
+    ['9. Usunięcie konta', [
+      'Konto usuniesz w aplikacji: Konto → Usuń konto. Usuwamy wtedy wszystkie projekty, nagrania, bity, mastery i BRD Coins.',
+    ]],
+    ['10. Zmiany regulaminu', [
+      'O zmianach poinformujemy w aplikacji z wyprzedzeniem. W sprawach nieuregulowanych stosuje się prawo polskie; nie ogranicza to praw konsumenta wynikających z przepisów jego kraju.',
+    ]],
+  ],
+}
+
+const PRIVACY: Doc = {
+  title: 'Prywatność i dane',
+  sections: [
+    ['1. Administrator', [
+      `Administratorem danych jest ${OWNER.name}, ${OWNER.address}, kontakt: ${OWNER.email}.`,
+    ]],
+    ['2. Jakie dane i po co', [
+      'Konto: e-mail albo identyfikator Apple/Google – do logowania i obsługi konta (wykonanie umowy).',
+      'Twoje pliki: nagrania wokalu, bity, miksy i mastery – do działania studia (wykonanie umowy).',
+      'Zakupy: identyfikatory transakcji ze sklepu, stan subskrypcji i historia BRD Coins – do przyznania dostępu i rozliczeń (umowa i obowiązki prawne).',
+      'Opis bitu i ustawienia (styl, tempo, nastrój) – do wygenerowania bitu.',
+      'Nie sprzedajemy danych, nie wyświetlamy reklam i nie śledzimy Cię między aplikacjami.',
+    ]],
+    ['3. Mikrofon', [
+      'Mikrofonu używamy tylko podczas nagrywania, które sam uruchamiasz.',
+    ]],
+    ['4. Komu powierzamy dane', [
+      'Supabase – baza danych, logowanie i przechowywanie plików; serwery w Irlandii (UE).',
+      'RunPod – serwery GPU, które generują bity. Trafia tam tylko opis i ustawienia bitu, bez Twoich nagrań i danych konta. Serwery mogą znajdować się poza UE (m.in. w USA); przekazanie odbywa się na podstawie standardowych klauzul umownych.',
+      'Apple i Google – płatności i logowanie, według ich własnych zasad prywatności.',
+    ]],
+    ['5. Jak długo', [
+      'Dane konta i pliki przechowujemy do usunięcia konta. Usunięcie konta kasuje je od razu, a kopie zapasowe wygasają najpóźniej po 30 dniach.',
+      'Dane o płatnościach możemy przechowywać dłużej, jeśli wymaga tego prawo podatkowe.',
+    ]],
+    ['6. Twoje prawa', [
+      'Masz prawo do dostępu do danych, ich poprawienia, usunięcia, ograniczenia przetwarzania, przeniesienia oraz sprzeciwu.',
+      `Napisz na ${OWNER.email}. Możesz też złożyć skargę do Prezesa Urzędu Ochrony Danych Osobowych (uodo.gov.pl).`,
+    ]],
+    ['7. Bezpieczeństwo', [
+      'Pliki są prywatne: dostęp ma tylko Twoje konto. Połączenia są szyfrowane.',
+    ]],
+    ['8. Dzieci', [
+      'Aplikacja nie jest przeznaczona dla osób poniżej 16 lat bez zgody rodzica lub opiekuna.',
+    ]],
+  ],
+}
+
+export default function Legal() {
+  const doc = useLocation().pathname === '/regulamin' ? TERMS : PRIVACY
+  return (
+    <div className="screen legal">
+      <TopBar title={doc.title} back right={<span />} />
+      <p className="small dim" style={{ marginTop: 0 }}>Obowiązuje od {UPDATED}</p>
+      {doc.sections.map(([h, ps]) => (
+        <section key={h}>
+          <h3 style={{ fontSize: 16, margin: '20px 0 6px' }}>{h}</h3>
+          {ps.map((p, i) => <p key={i} className="muted" style={{ margin: '0 0 8px', lineHeight: 1.5, fontSize: 14 }}>{p}</p>)}
+        </section>
+      ))}
+    </div>
+  )
+}

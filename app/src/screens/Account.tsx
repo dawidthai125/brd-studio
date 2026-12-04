@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Crown, LogOut, Shield, FileText, Trash2, ChevronRight, Plus, Minus } from 'lucide-react'
 import { getSubscription, getBalance, getLedger, getPacks, buyPack, signOut, currentUser, demoFirstPayment, deleteAccount, restorePurchases, type CoinPack } from '../lib/api'
 import { DEMO } from '../lib/supabase'
@@ -101,10 +102,10 @@ export default function Account() {
       <div className="section-title">Ustawienia</div>
       <div className="card" style={{ padding: 0 }}>
         {[
-          { ic: FileText, t: 'Regulamin' },
-          { ic: Shield, t: 'Prywatność i dane' },
-        ].map(({ ic: Ic, t }) => (
-          <div key={t} className="row" style={{ padding: 16, borderBottom: '1px solid var(--line)' }}><Ic size={20} color="var(--muted)" /><span className="grow">{t}</span><ChevronRight size={18} color="var(--dim)" /></div>
+          { ic: FileText, t: 'Regulamin', to: '/regulamin' },
+          { ic: Shield, t: 'Prywatność i dane', to: '/prywatnosc' },
+        ].map(({ ic: Ic, t, to }) => (
+          <Link key={t} to={to} className="row" style={{ padding: 16, borderBottom: '1px solid var(--line)', color: 'inherit', textDecoration: 'none' }}><Ic size={20} color="var(--muted)" /><span className="grow">{t}</span><ChevronRight size={18} color="var(--dim)" /></Link>
         ))}
         <button className="row" style={{ padding: 16, width: '100%' }} onClick={() => void signOut()}><LogOut size={20} color="var(--muted)" /><span className="grow" style={{ textAlign: 'left' }}>Wyloguj</span></button>
       </div>

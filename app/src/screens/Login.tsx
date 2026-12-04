@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Mail } from 'lucide-react'
 import { signInEmail, signInProvider, startDemo } from '../lib/api'
 import { DEMO } from '../lib/supabase'
@@ -51,7 +52,7 @@ export default function Login() {
           <button type="button" className="btn ghost block" onClick={() => setMode('start')}>Wróć</button>
         </form>
       )}
-      <p className="dim small center" style={{ marginTop: 18 }}>Kontynuując akceptujesz Regulamin i Politykę prywatności.</p>
+      <p className="dim small center" style={{ marginTop: 18 }}>Kontynuując akceptujesz <Link to="/regulamin" className="grad-text">Regulamin</Link> i <Link to="/prywatnosc" className="grad-text">Politykę prywatności</Link>.</p>
     </div>
   )
 }

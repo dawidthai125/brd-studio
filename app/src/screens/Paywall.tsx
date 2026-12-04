@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Mic, SlidersHorizontal, Sparkles, Wand2, Check } from 'lucide-react'
 import { startTrial, signOut, restorePurchases } from '../lib/api'
 import { PurchaseCancelled } from '../lib/store'
@@ -49,6 +50,9 @@ export default function Paywall() {
         <button className="btn ghost sm" disabled={busy !== null} onClick={doRestore}>{busy === 'restore' ? 'Sprawdzam…' : 'Przywróć zakupy'}</button>
         <button className="btn ghost sm" onClick={() => void signOut()}>Wyloguj</button>
       </div>
+      <p className="center small dim" style={{ margin: '4px 0 0' }}>
+        Subskrypcja odnawia się automatycznie co miesiąc, dopóki jej nie anulujesz w ustawieniach sklepu. · <Link to="/regulamin">Regulamin</Link> · <Link to="/prywatnosc">Prywatność</Link>
+      </p>
     </div>
   )
 }
