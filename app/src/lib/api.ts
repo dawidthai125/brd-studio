@@ -8,7 +8,8 @@ export interface Asset { id: string; project_id: string | null; kind: AssetKind;
 export interface Subscription { active: boolean; status: 'none' | 'trial' | 'active' | 'expired'; until: string | null }
 export interface LedgerRow { id: number | string; delta: number; reason: string; created_at: string }
 export interface CoinPack { product_id: string; coins: number; price_pln: number }
-export interface BeatRequest { prompt: string; style: string; bpm: number; minor: boolean; seconds: number }
+export interface BeatRequest { prompt: string; style: string; bpm: number; minor: boolean; seconds: number; project_id?: string | null }
+export type JobPhase = 'queued' | 'running' | 'done'
 
 export class NotReadyError extends Error {}
 
@@ -181,7 +182,17 @@ export async function deleteAsset(a: Asset) {
 }
 
 // ---------- zadania serwera (generowanie bitu, mastering) ----------
-export async function generateBeat(req: BeatRequest): Promise<Asset> {
+// Treść błędu z Edge Function (FunctionsHttpError trzyma odpowiedź w context).
+async function fnError(error: unknown, fallback: string): Promise<Error> {
+  const res = (error as { context?: Response })?.context
+  if (res && typeof res.json === 'function') {
+    const b = await res.json().catch(() => null)
+    if (b?.message) return new Error(b.message)
+  }
+  return new Error(fallback)
+}
+
+export async function generateBeat(req: BeatRequest, onPhase?: (p: JobPhase) => void): Promise<Asset> {
   if (DEMO) {
     const s = load(); if (!s.sub.active) throw new Error('Generowanie wymaga aktywnej subskrypcji')
     demoCoins(s, -1, 'beat_generation'); save(s); changed()
@@ -191,6 +202,22 @@ export async function generateBeat(req: BeatRequest): Promise<Asset> {
     return uploadAsset(blob, 'beat', null, { name, bpm: req.bpm, key: req.minor ? 'moll' : 'dur', style: req.style, duration: 32, generated: true })
   }
   const { data, error } = await supabase!.functions.invoke('beat-create', { body: req })
-  if (error) throw new NotReadyError('Generowanie bitów uruchomimy po podłączeniu serwera GPU.')
-  changed(); return data as Asset
+  if (error) throw await fnError(error, 'Nie udało się zamówić bitu')
+  changed()
+  const jobId = data.job_id as string
+  onPhase?.(data.status)
+  const until = Date.now() + 12 * 60_000
+  while (Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 3000))
+    const { data: job } = await supabase!.from('jobs').select('status, result_asset_id, error').eq('id', jobId).single()
+    if (!job) continue
+    if (job.status === 'done' && job.result_asset_id) {
+      const { data: asset, error: e2 } = await supabase!.from('assets').select('*').eq('id', job.result_asset_id).single()
+      if (e2) throw e2
+      onPhase?.('done'); changed(); return asset
+    }
+    if (job.status === 'failed' || job.status === 'cancelled') { changed(); throw new Error('Nie udało się wygenerować bitu. Moneta wróciła na konto.') }
+    onPhase?.(job.status)
+  }
+  throw new Error('Generowanie trwa dłużej niż zwykle. Bit pojawi się w zakładce Bity, a przy błędzie moneta wróci.')
 }

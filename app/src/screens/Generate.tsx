@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Sparkles, Loader2 } from 'lucide-react'
-import { generateBeat, getBalance, updateProject } from '../lib/api'
+import { generateBeat, getBalance, updateProject, type JobPhase } from '../lib/api'
+import { DEMO } from '../lib/supabase'
 import { DemoBanner, TopBar, useData, useToast, errText } from '../components/ui'
 
 const STYLES = ['Boom bap', 'Trap', 'Drill', 'Melodyjny', 'Lo-fi', 'Orkiestrowy', 'Hyperpop', 'Old school']
@@ -19,13 +20,16 @@ export default function Generate() {
   const [minor, setMinor] = useState(true)
   const [seconds, setSeconds] = useState(150)
   const [busy, setBusy] = useState(false)
+  const [phase, setPhase] = useState<JobPhase>('queued')
 
   const go = async () => {
     setBusy(true)
     try {
-      const a = await generateBeat({ prompt, style, bpm, minor, seconds })
+      setPhase('queued')
+      const a = await generateBeat({ prompt, style, bpm, minor, seconds, project_id: projectId }, setPhase)
       toast('Bit gotowy')
-      if (projectId) { await updateProject(projectId, { beat_asset_id: a.id, bpm, musical_key: minor ? 'moll' : 'dur' }); nav(-1) }
+      // na żywo serwer sam przypina bit do projektu; w demo robimy to tutaj
+      if (projectId) { if (DEMO) await updateProject(projectId, { beat_asset_id: a.id, bpm, musical_key: minor ? 'moll' : 'dur' }); nav(-1) }
       else nav('/bity')
     } catch (e) { toast(errText(e), true) } finally { setBusy(false) }
   }
@@ -58,7 +62,7 @@ export default function Generate() {
 
       <div className="spacer" /><div className="spacer" />
       <button className="btn primary block" disabled={busy || (bal ?? 0) < 1} onClick={go}>
-        {busy ? <><Loader2 size={20} className="spin" />Generuję… ok. 20 s</> : <><Sparkles size={20} />Generuj · 1 BRD Coin</>}
+        {busy ? <><Loader2 size={20} className="spin" />{phase === 'running' ? 'Generuję i sprawdzam jakość…' : 'Czekam na serwer…'}</> : <><Sparkles size={20} />Generuj · 1 BRD Coin</>}
       </button>
       <p className="center small muted" style={{ marginTop: 10 }}>
         {(bal ?? 0) < 1 ? <>Brak monet. <button className="grad-text" style={{ fontWeight: 700 }} onClick={() => nav('/konto')}>Dokup BRD Coins</button></> : <>Masz {bal} BRD Coins. Gotowy bit trafi do zakładki Bity.</>}
