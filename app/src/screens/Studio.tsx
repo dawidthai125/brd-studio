@@ -23,6 +23,7 @@ async function download(blob: Blob, name: string, toast: (t: string, err?: boole
 const nextTakeNo = (takes: Asset[]) =>
   Math.max(takes.length, ...takes.map((t) => Number(/(\d+)$/.exec(String(t.meta.name ?? ''))?.[1] ?? 0))) + 1
 
+const CAL_HINT = 'brd-kalibracja-propozycja'
 export default function Studio() {
   const { id = '' } = useParams()
   const nav = useNavigate()
@@ -105,7 +106,9 @@ export default function Studio() {
   }, [recState])
   useEffect(() => () => rec.current?.close(), [])
 
-  const startRec = async () => {
+  const startRec = async (skipCalHint = false) => {
+    // Pierwsze nagranie bez kalibracji: zaproponuj pomiar (bez niej wokal bywa kilkadziesiąt ms za bitem).
+    if (!skipCalHint && !cal && !localStorage.getItem(CAL_HINT)) { localStorage.setItem(CAL_HINT, '1'); setCalFirst(true); setCalOpen(true); return }
     try {
       player.current.stop(); setPlaying(null)
       rec.current = new Recorder(); await rec.current.open()
@@ -167,6 +170,7 @@ export default function Studio() {
   // kalibracja opóźnienia (głośnik → mikrofon)
   const [calOpen, setCalOpen] = useState(false)
   const [cal, setCal] = useState<number | null>(calibratedLatency)
+  const [calFirst, setCalFirst] = useState(false)
   const [calBusy, setCalBusy] = useState(false)
   const runCal = async () => {
     setCalBusy(true)
@@ -262,7 +266,7 @@ export default function Studio() {
           <button className="small grad-text" style={{ fontWeight: 700, whiteSpace: 'nowrap' }} onClick={() => setCalOpen(true)}>{cal ? `${Math.round(cal * 1000)} ms` : 'Kalibruj'}</button></div>
         <div className="rec-wrap">
           <button className={'rec-btn' + (recState === 'on' ? ' on' : '')} disabled={!done[0] || recState === 'saving'}
-            onClick={recState === 'on' ? stopRec : startRec} aria-label={recState === 'on' ? 'Zatrzymaj' : 'Nagrywaj'}>
+            onClick={recState === 'on' ? stopRec : () => void startRec()} aria-label={recState === 'on' ? 'Zatrzymaj' : 'Nagrywaj'}>
             <span className="core" />
           </button>
           <div className="timer">{recState === 'saving' ? (bleedOn && beatBuf ? 'Czyszczę i zapisuję…' : 'Zapisuję…') : fmtTime(recT)}</div>
@@ -354,13 +358,15 @@ export default function Studio() {
         <button className="btn primary block" onClick={() => nav(`/generuj?p=${id}`)}><Sparkles size={18} />Wygeneruj nowy · 1 BRD Coin</button></>}
       </Sheet>
 
-      <Sheet open={calOpen} onClose={() => setCalOpen(false)}>
+      <Sheet open={calOpen} onClose={() => { setCalOpen(false); setCalFirst(false) }}>
         <h2 style={{ margin: '0 0 8px', fontSize: 20 }}>Kalibracja opóźnienia</h2>
         <p className="muted small" style={{ marginTop: 0 }}>Telefon zmierzy, ile trwa droga dźwięku z głośnika do mikrofonu, i wyrówna nagrania z bitem.
           Zdejmij słuchawki, podgłośnij, połóż telefon na stole i bądź cicho przez 4 sekundy.</p>
+        {calFirst && !cal && <p className="small" style={{ marginTop: 0 }}><b>Zanim nagrasz pierwszy raz:</b> bez kalibracji wokal może być lekko spóźniony względem bitu. Pomiar trwa 4 sekundy i zostaje zapamiętany.</p>}
         {cal && <p className="small">Zapisane: <b>{Math.round(cal * 1000)} ms</b></p>}
         <button className="btn primary block" disabled={calBusy} onClick={runCal}>{calBusy ? <><Loader2 size={18} className="spin" />Słucham kliknięć…</> : 'Zmierz'}</button>
         {cal && <button className="btn ghost block" onClick={() => { clearCalibration(); setCal(null) }}>Wróć do automatycznego</button>}
+        {calFirst && <button className="btn ghost block" disabled={calBusy} onClick={() => { setCalOpen(false); setCalFirst(false); void startRec(true) }}>{cal ? 'Nagrywaj' : 'Pomiń i nagrywaj'}</button>}
         <p className="small dim" style={{ marginBottom: 0 }}>Słuchawki Bluetooth mają duże, zmienne opóźnienie – do nagrywania lepsze są przewodowe. Przesunięcie możesz też poprawić suwakiem w miksie.</p>
       </Sheet>
 
