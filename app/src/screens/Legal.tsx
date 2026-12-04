@@ -9,7 +9,7 @@ export const OWNER = {
   nip: '8952035524',
   email: 'dawid.thai@int.pl',
 }
-const UPDATED = '[DATA]'
+const UPDATED = '4 grudnia 2026'
 
 type Doc = { title: string; sections: [string, string[]][] }
 
