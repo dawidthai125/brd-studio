@@ -16,6 +16,10 @@ function download(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000)
 }
 
+// Kolejny numer podejścia: po usunięciu któregoś nie powtarzaj istniejącej nazwy.
+const nextTakeNo = (takes: Asset[]) =>
+  Math.max(takes.length, ...takes.map((t) => Number(/(\d+)$/.exec(String(t.meta.name ?? ''))?.[1] ?? 0))) + 1
+
 export default function Studio() {
   const { id = '' } = useParams()
   const nav = useNavigate()
@@ -113,7 +117,7 @@ export default function Studio() {
       const latency = rec.current.latency, bleed = rec.current.bleedDb
       rec.current.close()
       const buf = await loadBuffer(blob)
-      const t = await uploadAsset(blob, 'take', id, { name: `Podejście ${takes.length + 1}`, duration: Math.round(buf.duration * 10) / 10, latency, ...(bleed ? { bleed_removed_db: bleed } : {}) }, 'record')
+      const t = await uploadAsset(blob, 'take', id, { name: `Podejście ${nextTakeNo(takes)}`, duration: Math.round(buf.duration * 10) / 10, latency, ...(bleed ? { bleed_removed_db: bleed } : {}) }, 'record')
       setMainId(t.id); localStorage.setItem(mainKey(id), t.id)
       toast(bleed ? `Nagranie zapisane. Usunięto bit z mikrofonu (−${bleed} dB).` : 'Nagranie zapisane')
     } catch (e) { toast(errText(e), true) } finally { setRecState('idle'); setRecT(0); setLevel(0) }
