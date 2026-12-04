@@ -50,11 +50,16 @@ const PL: [RegExp, string][] = [
   [/token has expired|otp.*(expired|invalid)|invalid.*(token|otp)/i, 'Link wygasł albo był już użyty. Wyślij nowy link.'],
   [/password should be at least/i, 'Hasło musi mieć co najmniej 8 znaków.'],
   [/(unable to validate email|invalid format|email address .* is invalid)/i, 'Nieprawidłowy adres e-mail.'],
-  [/rate limit|too many requests|for security purposes/i, 'Za dużo prób. Spróbuj ponownie za chwilę.'],
+  [/email rate limit/i, 'Wysłaliśmy już dużo maili. Spróbuj ponownie za godzinę.'],
+  [/rate limit|too many requests/i, 'Za dużo prób. Odczekaj kilka minut i spróbuj ponownie.'],
   [/failed to fetch|network ?error|load failed/i, 'Brak połączenia z internetem.'],
 ]
 export const errText = (e: unknown) => {
   if (!(e instanceof Error)) return 'Coś poszło nie tak'
+  // „For security purposes, you can only request this after 42 seconds.”
+  const sec = /for security purposes.*?(\d+)\s*second/i.exec(e.message)
+  if (sec) return `Za dużo prób. Spróbuj ponownie za ${sec[1]} s.`
+  if (/for security purposes/i.test(e.message)) return 'Za dużo prób. Spróbuj ponownie za minutę.'
   return PL.find(([re]) => re.test(e.message))?.[1] ?? e.message
 }
 
