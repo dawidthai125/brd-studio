@@ -8,7 +8,7 @@ import { nativeSignIn } from './social'
 export type AssetKind = 'beat' | 'take' | 'mix' | 'master'
 export interface Project { id: string; title: string; bpm: number | null; musical_key: string | null; beat_asset_id: string | null; catalog_beat_id?: string | null; updated_at: string }
 export interface Asset { id: string; project_id: string | null; kind: AssetKind; source: string; storage_path: string; duration_s: number | null; meta: Record<string, unknown>; created_at: string }
-export interface Subscription { active: boolean; status: 'none' | 'trial' | 'active' | 'expired'; until: string | null }
+export interface Subscription { active: boolean; status: 'none' | 'trial' | 'active' | 'expired'; until: string | null; autoRenew?: boolean }
 export interface LedgerRow { id: number | string; delta: number; reason: string; created_at: string }
 export interface CoinPack { product_id: string; coins: number; price_pln: number }
 export interface BeatRequest { prompt: string; style: string; bpm: number; minor: boolean; seconds: number; project_id?: string | null }
@@ -69,6 +69,8 @@ export async function signInProvider(provider: 'apple' | 'google') {
 }
 export async function signOut() {
   if (DEMO) { const s = load(); s.user = null; save(s); changed(); return }
+  // Komunikat pokaże ekran startowy (po wylogowaniu Konto znika razem z powiadomieniami).
+  sessionStorage.setItem('brd-konto-usuniete', '1')
   await supabase!.auth.signOut()
 }
 export async function deleteAccount() {
@@ -82,13 +84,13 @@ export async function startDemo() { const s = load(); s.user = 'demo@brd.studio'
 // ---------- subskrypcja i monety ----------
 export async function getSubscription(): Promise<Subscription> {
   if (DEMO) return load().sub
-  const { data, error } = await supabase!.from('subscriptions').select('status, trial_ends_at, current_period_end').order('updated_at', { ascending: false }).limit(1)
+  const { data, error } = await supabase!.from('subscriptions').select('status, trial_ends_at, current_period_end, auto_renew').order('updated_at', { ascending: false }).limit(1)
   if (error && isOffline(error)) throw new OfflineError()
   const r = data?.[0]
   if (!r) return { active: false, status: 'none', until: null }
   const until = r.current_period_end ?? r.trial_ends_at
   const active = ['trial', 'active', 'grace'].includes(r.status) && !!until && new Date(until) > new Date()
-  return { active, status: r.status === 'trial' ? 'trial' : active ? 'active' : 'expired', until }
+  return { active, status: r.status === 'trial' ? 'trial' : active ? 'active' : 'expired', until, autoRenew: r.auto_renew !== false }
 }
 export async function startTrial() {
   if (!DEMO) { await purchase(SUB_ID); changed(); return }

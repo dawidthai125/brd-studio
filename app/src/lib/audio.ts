@@ -218,21 +218,25 @@ export class Recorder {
 
 // Kalibracja: kliknięcia z głośnika → mikrofon. Mierzy pełne opóźnienie (wyjście + wejście).
 export function measureDelay(rec: Float32Array, sr: number, clicks: number[]): number | null {
+  // Okno krótsze niż odstęp kliknięć (żeby nie złapać sąsiedniego) i wyraźny odstęp od szumu:
+  // przy słabym sygnale lepiej nie podać wyniku niż podać fałszywy.
+  const gap = clicks.length > 1 ? clicks[1] - clicks[0] : 1
+  const win = Math.min(0.7, gap - 0.05)
   const found: number[] = []
   let noise = 0; const pre = Math.min(rec.length, Math.round(clicks[0] * sr))
   for (let i = 0; i < pre; i++) noise = Math.max(noise, Math.abs(rec[i]))
   for (const t of clicks) {
-    const a = Math.round(t * sr), b = Math.min(rec.length, a + Math.round(0.5 * sr))
+    const a = Math.round(t * sr), b = Math.min(rec.length, a + Math.round(win * sr))
     let peak = 0; for (let i = a; i < b; i++) peak = Math.max(peak, Math.abs(rec[i]))
-    if (peak < Math.max(0.01, noise * 4)) continue
-    const thr = Math.max(noise * 3, peak * 0.3)
+    if (peak < Math.max(0.02, noise * 6)) continue
+    const thr = Math.max(noise * 4, peak * 0.4)
     for (let i = a; i < b; i++) if (Math.abs(rec[i]) >= thr) { found.push((i - a) / sr); break }
   }
-  if (found.length < 4) return null
+  if (found.length < Math.max(5, Math.ceil(clicks.length * 0.6))) return null
   found.sort((x, y) => x - y)
   const med = found[found.length >> 1]
-  const close = found.filter((v) => Math.abs(v - med) < 0.004)
-  if (close.length < Math.ceil(found.length * 0.6)) return null
+  const close = found.filter((v) => Math.abs(v - med) < 0.003)
+  if (close.length < Math.ceil(found.length * 0.75)) return null
   return close.reduce((x, y) => x + y, 0) / close.length
 }
 
@@ -242,7 +246,7 @@ export async function calibrateLatency(): Promise<number> {
     await cap.open()
     const c = audioCtx(), sr = c.sampleRate
     const t0 = c.currentTime + 0.3, from = Math.round(t0 * sr)
-    const clicks = Array.from({ length: 8 }, (_, i) => 0.6 + i * 0.35)
+    const clicks = Array.from({ length: 8 }, (_, i) => 0.6 + i * 0.8)
     cap.start()
     for (const t of clicks) {
       const o = c.createOscillator(); o.frequency.value = 2000
@@ -252,7 +256,7 @@ export async function calibrateLatency(): Promise<number> {
     await new Promise((r) => setTimeout(r, (0.3 + clicks[clicks.length - 1] + 0.7) * 1000))
     const rec = await cap.stop(from)
     const d = measureDelay(rec, sr, clicks)
-    if (d === null || d < 0.002 || d > 0.6) throw new Error('Nie usłyszałem kliknięć. Zdejmij słuchawki, podgłośnij i spróbuj w ciszy.')
+    if (d === null || d < 0.01 || d > 0.65) throw new Error('Nie usłyszałem kliknięć. Zdejmij słuchawki, podgłośnij i spróbuj w ciszy.')
     localStorage.setItem(CAL_KEY, String(d))
     return d
   } finally { cap.close() }

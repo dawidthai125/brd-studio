@@ -37,7 +37,7 @@ export function BeatRow({ a, onPick, onDelete, pickLabel }: { a: Asset; onPick?:
     nowPlaying = { audio, stop: () => { audio.pause(); setPlaying(false) } }
   }
   return (
-    <div className="list-item" onClick={onPick} style={{ cursor: onPick ? 'pointer' : undefined }}>
+    <div className="list-item" onClick={pickLabel ? undefined : onPick} style={{ cursor: onPick && !pickLabel ? 'pointer' : undefined }}>
       <button className="icon-btn play" onClick={toggle} aria-label={playing ? 'Pauza' : 'Odtwórz'}>{playing ? <Pause size={20} /> : <Play size={20} style={{ marginLeft: 2 }} />}</button>
       <div className="grow">
         <div className="item-title ellipsis">{beatName(a)}</div>

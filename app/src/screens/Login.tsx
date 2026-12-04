@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Mail } from 'lucide-react'
 import { signInEmail, signInProvider, startDemo } from '../lib/api'
@@ -15,6 +15,9 @@ const Google = () => (
 
 export default function Login() {
   const toast = useToast()
+  useEffect(() => {
+    if (sessionStorage.getItem('brd-konto-usuniete')) { sessionStorage.removeItem('brd-konto-usuniete'); toast('Konto i wszystkie Twoje dane zostały usunięte.') }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const [mode, setMode] = useState<'start' | 'email'>('start')
   const [register, setRegister] = useState(false)
   const [email, setEmail] = useState('')

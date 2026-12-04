@@ -72,7 +72,7 @@ export default function Account() {
           <div className="item-title">BRD Studio</div>
           <div className="item-sub">
             {sub?.status === 'trial' && `Okres próbny · zostało ${daysLeft} dni, potem 39,99 zł/mies.`}
-            {sub?.status === 'active' && `Aktywna · odnowienie za ${daysLeft} dni`}
+            {sub?.status === 'active' && (sub.autoRenew === false ? `Aktywna · wygasa za ${daysLeft} dni, bez odnowienia` : `Aktywna · odnowienie za ${daysLeft} dni`)}
             {(sub?.status === 'none' || sub?.status === 'expired') && 'Nieaktywna'}
           </div>
         </div>
