@@ -4,6 +4,7 @@ import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Downloa
 import { getProject, updateProject, deleteProject, listAssets, uploadAsset, deleteAsset, assetUrl, type Asset } from '../lib/api'
 import { Player, Recorder, loadBuffer, peaks, renderMix, toWav, fmtTime, defaultMix, type MixSettings } from '../lib/audio'
 import { master as runMaster } from '../lib/master'
+import { brdTune, estimateKey, keyId, keyName, parseKey, NOTES, type Key } from '../lib/tune'
 import { Sheet, Switch, TopBar, Wave, useData, useToast, errText } from '../components/ui'
 import { BeatRow, beatName, beatInfo, pickAndUploadBeat } from './Beats'
 
@@ -41,6 +42,30 @@ export default function Studio() {
   useEffect(() => localStorage.setItem(mixKey(id), JSON.stringify(mix)), [id, mix])
   const vocalMix = { ...mix, vocalOffset: mix.vocalOffset - Number(mainTake?.meta.latency ?? 0) }
 
+  // BRD TUNE: tonacja z opisu bitu, a gdy go brak – z analizy bitu (tylko przy wyraźnym wyniku)
+  const [beatKey, setBeatKey] = useState<{ key: Key | null; from: 'opis' | 'analiza' | 'brak' } | null>(null)
+  useEffect(() => {
+    setBeatKey(null)
+    const k = parseKey((beat?.meta.key as string) ?? project?.musical_key)
+    if (k) { setBeatKey({ key: k, from: 'opis' }); return }
+    if (!beatBuf) return
+    let live = true
+    estimateKey(beatBuf).then((r) => { if (live) setBeatKey(r.margin >= 0.08 ? { key: r.key, from: 'analiza' } : { key: null, from: 'brak' }) })
+    return () => { live = false }
+  }, [beatBuf, beat?.id, project?.musical_key]) // eslint-disable-line react-hooks/exhaustive-deps
+  const tuneKey: Key | null = mix.tuneKey === 'auto' ? beatKey?.key ?? null : mix.tuneKey === 'chromatic' ? null : parseKey(mix.tuneKey)
+  const [tuned, setTuned] = useState<{ sig: string; buf: AudioBuffer } | null>(null)
+  const tuneSig = `${mainTake?.id}|${tuneKey ? keyId(tuneKey) : 'chr'}|${mix.tuneSpeed}`
+  const tuneReady = !mix.tune || (mix.tuneKey === 'auto' && !beatKey) ? false : tuned?.sig === tuneSig
+  useEffect(() => {
+    if (!mix.tune || !vocBuf || (mix.tuneKey === 'auto' && !beatKey) || tuned?.sig === tuneSig) return
+    let live = true
+    brdTune(vocBuf, tuneKey, mix.tuneSpeed).then((buf) => { if (live) setTuned({ sig: tuneSig, buf }) }).catch(() => toast('BRD TUNE nie zadziałał na tym nagraniu', true))
+    return () => { live = false }
+  }, [mix.tune, vocBuf, tuneSig, beatKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const tuning = mix.tune && !!vocBuf && !tuneReady
+  const vocal = mix.tune ? (tuneReady ? tuned!.buf : null) : vocBuf
+
   // odtwarzanie
   const player = useRef(new Player())
   const [playing, setPlaying] = useState<'beat' | 'mix' | null>(null)
@@ -54,7 +79,7 @@ export default function Studio() {
   }, [])
   const toggle = (what: 'beat' | 'mix') => {
     if (playing) { player.current.stop(); setPlaying(null); if (playing === what) return }
-    player.current.play(beatBuf, what === 'mix' ? vocBuf : null, vocalMix, 0); setPlaying(what)
+    player.current.play(beatBuf, what === 'mix' ? vocal : null, vocalMix, 0); setPlaying(what)
   }
 
   // nagrywanie
@@ -98,7 +123,7 @@ export default function Studio() {
   const exportMix = async () => {
     setBusy('export')
     try {
-      const wav = toWav(await renderMix(beatBuf, vocBuf, vocalMix))
+      const wav = toWav(await renderMix(beatBuf, vocal, vocalMix))
       download(wav, `${project?.title || 'BRD'} - miks.wav`)
       setMixedOnce(true); localStorage.setItem(mixKey(id) + '-done', '1')
     } catch (e) { toast(errText(e), true) } finally { setBusy(null) }
@@ -108,7 +133,7 @@ export default function Studio() {
   const master = async () => {
     setBusy('master')
     try {
-      const mixBuf = await renderMix(beatBuf, vocBuf, vocalMix)
+      const mixBuf = await renderMix(beatBuf, vocal, vocalMix)
       const r = await runMaster(mixBuf, { targetLufs: loud === 'stream' ? -14 : -11, ceilingDbtp: -1 }, setMasterStep)
       setMasterStep('Zapisuję')
       await uploadAsset(toWav(r.buffer), 'master', id, { name: 'Master', lufs: r.lufs, true_peak: r.truePeak, target: loud, duration: Math.round(r.buffer.duration) }, 'render')
@@ -201,15 +226,33 @@ export default function Studio() {
       <section className={'card stage' + (!done[1] ? ' locked' : '')}>
         <div className="stage-head">
           <span className={'stage-num ' + stepCls(2)}>{done[2] ? <Check size={16} /> : 3}</span><h2>Miks</h2>
-          <button className="icon-btn play" disabled={!vocBuf} onClick={() => toggle('mix')} aria-label="Odsłuch miksu">{playing === 'mix' ? <Pause size={20} /> : <Play size={20} style={{ marginLeft: 2 }} />}</button>
+          <button className="icon-btn play" disabled={!vocal} onClick={() => toggle('mix')} aria-label="Odsłuch miksu">{playing === 'mix' ? <Pause size={20} /> : <Play size={20} style={{ marginLeft: 2 }} />}</button>
         </div>
         <div className="slider-row"><span className="small muted">Bit</span><input type="range" min={0} max={1.2} step={0.01} value={mix.beatGain} onChange={(e) => setMix({ ...mix, beatGain: +e.target.value })} /><span className="small">{Math.round(mix.beatGain * 100)}</span></div>
         <div className="slider-row"><span className="small muted">Wokal</span><input type="range" min={0} max={1.6} step={0.01} value={mix.vocalGain} onChange={(e) => setMix({ ...mix, vocalGain: +e.target.value })} /><span className="small">{Math.round(mix.vocalGain * 100)}</span></div>
         <div className="slider-row"><span className="small muted">Przesunięcie</span><input type="range" min={-0.3} max={0.3} step={0.005} value={mix.vocalOffset} onChange={(e) => setMix({ ...mix, vocalOffset: +e.target.value })} /><span className="small">{Math.round(mix.vocalOffset * 1000)}ms</span></div>
         <div className="row" style={{ marginTop: 14 }}><div className="grow"><div style={{ fontWeight: 700 }}>Wygładzenie wokalu</div><div className="small muted">Filtr dołu, obecność, kompresja</div></div><Switch on={mix.polish} onChange={(v) => setMix({ ...mix, polish: v })} /></div>
-        <div className="row" style={{ marginTop: 14 }}><div className="grow"><div style={{ fontWeight: 700 }}>BRD TUNE <span className="tag">wkrótce</span></div><div className="small muted">Strojenie wokalu do tonacji bitu</div></div><Switch on={false} onChange={() => {}} disabled /></div>
+        <div className="row" style={{ marginTop: 14 }}>
+          <div className="grow"><div style={{ fontWeight: 700 }}>BRD TUNE {tuning && <Loader2 size={14} className="spin" style={{ verticalAlign: -2 }} />}</div>
+            <div className="small muted">{tuning ? 'Stroję wokal…' : 'Strojenie wokalu do tonacji bitu'}</div></div>
+          <Switch on={mix.tune} onChange={(v) => { player.current.stop(); setPlaying(null); setMix({ ...mix, tune: v }) }} />
+        </div>
+        {mix.tune && <div className="stack" style={{ marginTop: 10 }}>
+          <div className="seg">
+            <button className={mix.tuneSpeed === 'natural' ? 'on' : ''} onClick={() => setMix({ ...mix, tuneSpeed: 'natural' })}>Naturalnie</button>
+            <button className={mix.tuneSpeed === 'hard' ? 'on' : ''} onClick={() => setMix({ ...mix, tuneSpeed: 'hard' })}>Mocny efekt</button>
+          </div>
+          <label className="row small" style={{ gap: 10 }}>
+            <span className="muted">Tonacja</span>
+            <select className="input grow" style={{ padding: '8px 10px' }} value={mix.tuneKey} onChange={(e) => setMix({ ...mix, tuneKey: e.target.value })}>
+              <option value="auto">{beatKey === null ? 'Z bitu (sprawdzam…)' : beatKey.key ? `Z bitu: ${keyName(beatKey.key)}${beatKey.from === 'analiza' ? ' (rozpoznana)' : ''}` : 'Z bitu: niepewna → półtony'}</option>
+              <option value="chromatic">Wszystkie półtony</option>
+              {[false, true].flatMap((minor) => NOTES.map((_, r) => ({ root: r, minor }))).map((k) => <option key={keyId(k)} value={keyId(k)}>{keyName(k)}</option>)}
+            </select>
+          </label>
+        </div>}
         <div className="spacer" />
-        <button className="btn block" disabled={!vocBuf || busy !== null} onClick={exportMix}>{busy === 'export' ? <Loader2 size={18} className="spin" /> : <Download size={18} />}Eksportuj miks (WAV)</button>
+        <button className="btn block" disabled={!vocal || busy !== null} onClick={exportMix}>{busy === 'export' ? <Loader2 size={18} className="spin" /> : <Download size={18} />}Eksportuj miks (WAV)</button>
       </section>
 
       {/* 4. MASTER */}
@@ -220,7 +263,7 @@ export default function Studio() {
           <button className={loud === 'stream' ? 'on' : ''} onClick={() => setLoud('stream')}>Streaming · -14 LUFS</button>
           <button className={loud === 'club' ? 'on' : ''} onClick={() => setLoud('club')}>Głośno · -11 LUFS</button>
         </div>
-        <button className="btn primary block" disabled={!vocBuf || busy !== null} onClick={master}>{busy === 'master' ? <><Loader2 size={18} className="spin" />{masterStep || 'Robię master'}…</> : <><Wand2 size={18} />Zrób master</>}</button>
+        <button className="btn primary block" disabled={!vocal || busy !== null} onClick={master}>{busy === 'master' ? <><Loader2 size={18} className="spin" />{masterStep || 'Robię master'}…</> : <><Wand2 size={18} />Zrób master</>}</button>
         {masters.map((m) => (
           <div key={m.id} className="list-item" style={{ marginTop: 12, padding: 10 }}>
             <MasterPlay a={m} />

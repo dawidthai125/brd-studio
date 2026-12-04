@@ -33,8 +33,11 @@ export function peaks(buf: AudioBuffer, n = 120): number[] {
   return out.map((v) => v / max)
 }
 
-export interface MixSettings { beatGain: number; vocalGain: number; vocalOffset: number; polish: boolean }
-export const defaultMix: MixSettings = { beatGain: 0.8, vocalGain: 1, vocalOffset: 0, polish: true }
+export interface MixSettings {
+  beatGain: number; vocalGain: number; vocalOffset: number; polish: boolean
+  tune: boolean; tuneSpeed: 'natural' | 'hard'; tuneKey: string // 'auto' | 'chromatic' | np. 'E minor'
+}
+export const defaultMix: MixSettings = { beatGain: 0.8, vocalGain: 1, vocalOffset: 0, polish: true, tune: false, tuneSpeed: 'natural', tuneKey: 'auto' }
 
 // Prosty łańcuch wokalu: filtr dołu, obecność, kompresja. Ten sam online (odsłuch) i offline (eksport).
 function vocalChain(c: BaseAudioContext, input: AudioNode, polish: boolean): AudioNode {
