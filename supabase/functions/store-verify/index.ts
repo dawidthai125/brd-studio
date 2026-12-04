@@ -5,6 +5,7 @@ import { appleTransaction, applyAppleTransaction, applyGooglePack, applyGoogleSu
 const MSG: Record<string, [number, string]> = {
   account_mismatch: [409, 'Ten zakup należy do innego konta BRD Studio'],
   subscription_owned_by_other_account: [409, 'Ta subskrypcja jest przypisana do innego konta BRD Studio'],
+  purchase_owned_by_other_account: [409, 'Ten zakup został już przypisany do innego konta BRD Studio'],
   unknown_product: [400, 'Nieznany produkt'],
   google_not_configured: [503, 'Weryfikacja Google Play nie jest jeszcze skonfigurowana'],
   not_purchased: [402, 'Płatność nie została zakończona'],

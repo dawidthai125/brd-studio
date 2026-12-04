@@ -50,6 +50,8 @@ export async function applyAppleTransaction(db: SupabaseClient, owner: string, t
     if (error) throw error
     return data
   }
+  // Monety kupuje się tylko w aplikacji, która zawsze podaje appAccountToken – bez niego zakup nie jest przypisany do konta.
+  if (!t.appAccountToken) throw new Error('account_mismatch')
   const { data, error } = await db.rpc('store_grant_pack', { p_owner: owner, p_platform: 'ios', p_product: t.productId, p_ref: ref })
   if (error) throw error
   return data
@@ -122,10 +124,21 @@ export async function applyGoogleSubscription(db: SupabaseClient, owner: string 
   return data
 }
 
+// Stan zakupu pakietu (0 = kupiony, 1 = anulowany, 2 = oczekuje); null, gdy token nie pasuje do żadnego pakietu.
+export async function googlePackState(token: string): Promise<{ productId: string; state: number; orderId: string } | null> {
+  for (const productId of ['brd_coins_10', 'brd_coins_50']) {
+    try {
+      const p = await gapi(`purchases/products/${productId}/tokens/${encodeURIComponent(token)}`)
+      return { productId, state: p.purchaseState, orderId: p.orderId }
+    } catch { /* inny produkt */ }
+  }
+  return null
+}
+
 export async function applyGooglePack(db: SupabaseClient, owner: string, productId: string, token: string) {
   const p = await gapi(`purchases/products/${encodeURIComponent(productId)}/tokens/${encodeURIComponent(token)}`)
   if (p.purchaseState !== 0) throw new Error('not_purchased')
-  if (p.obfuscatedExternalAccountId && p.obfuscatedExternalAccountId.toLowerCase() !== owner.toLowerCase()) throw new Error('account_mismatch')
+  if (!p.obfuscatedExternalAccountId || p.obfuscatedExternalAccountId.toLowerCase() !== owner.toLowerCase()) throw new Error('account_mismatch')
   const { data, error } = await db.rpc('store_grant_pack', { p_owner: owner, p_platform: 'android', p_product: productId, p_ref: `gp:${p.orderId}` })
   if (error) throw error
   if (p.consumptionState === 0) await gapi(`purchases/products/${encodeURIComponent(productId)}/tokens/${encodeURIComponent(token)}:consume`, 'POST').catch((e) => console.error('consume', e))
