@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Upload, Play, Pause, Trash2, Sparkles, Music2 } from 'lucide-react'
 import { listAssets, uploadAsset, deleteAsset, assetUrl, BEAT_GEN, type Asset } from '../lib/api'
@@ -19,15 +19,22 @@ export async function pickAndUploadBeat(file: File, projectId: string | null) {
   return uploadAsset(file, 'beat', projectId, { name: file.name.replace(/\.[^.]+$/, ''), duration: Math.round(buf.duration) })
 }
 
+// Podgląd bitu: tylko jeden naraz, zatrzymywany po wyjściu z ekranu (np. po „Nagraj” w katalogu).
+let nowPlaying: { audio: HTMLAudioElement; stop: () => void } | null = null
+
 export function BeatRow({ a, onPick, onDelete, pickLabel }: { a: Asset; onPick?: () => void; onDelete?: () => void; pickLabel?: string }) {
   const [audio] = useState(() => new Audio())
   const [playing, setPlaying] = useState(false)
+  useEffect(() => () => { audio.pause(); if (nowPlaying?.audio === audio) nowPlaying = null }, [audio])
   const toggle = async (e: React.MouseEvent) => {
     e.stopPropagation()
-    if (playing) { audio.pause(); setPlaying(false); return }
+    if (playing) { audio.pause(); setPlaying(false); if (nowPlaying?.audio === audio) nowPlaying = null; return }
+    nowPlaying?.stop()
     if (!audio.src) { const u = await assetUrl(a); if (!u) return; audio.src = u }
     audio.onended = () => setPlaying(false)
-    await audio.play(); setPlaying(true)
+    try { await audio.play() } catch { setPlaying(false); return }
+    setPlaying(true)
+    nowPlaying = { audio, stop: () => { audio.pause(); setPlaying(false) } }
   }
   return (
     <div className="list-item" onClick={onPick} style={{ cursor: onPick ? 'pointer' : undefined }}>
