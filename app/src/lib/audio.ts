@@ -61,7 +61,6 @@ export class Player {
     this.stop()
     const c = audioCtx()
     const t = c.currentTime + 0.05
-    const dur = Math.max(beat?.duration ?? 0, (vocal?.duration ?? 0) + mix.vocalOffset)
     if (beat) {
       const s = c.createBufferSource(); s.buffer = beat
       const g = c.createGain(); g.gain.value = mix.beatGain
@@ -75,8 +74,9 @@ export class Player {
       if (vStart >= 0) s.start(t, vStart); else s.start(t - vStart, 0)
       this.nodes.push(s)
     }
-    const last = this.nodes[this.nodes.length - 1]
-    if (last) last.onended = () => { if (this.playing && this.position() >= dur - 0.1) { this.playing = false; this.onEnd?.() } }
+    // Koniec odtwarzania = koniec wszystkich ścieżek (wokal bywa krótszy niż bit i kończy się pierwszy).
+    let left = this.nodes.length
+    this.nodes.forEach((n) => { n.onended = () => { if (--left === 0 && this.playing) { this.playing = false; this.offset = 0; this.onEnd?.() } } })
     this.startedAt = t; this.offset = from; this.playing = true
   }
   position(): number { return this.playing ? this.offset + (audioCtx().currentTime - this.startedAt) : this.offset }
