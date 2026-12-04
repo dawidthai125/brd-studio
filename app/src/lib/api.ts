@@ -37,9 +37,20 @@ export function changed() { listeners.forEach((f) => f()) }
 // ---------- konto ----------
 export async function currentUser(): Promise<{ id: string; email: string | null } | null> {
   if (DEMO) { const u = load().user; return u ? { id: 'demo', email: u } : null }
-  const { data } = await supabase!.auth.getUser()
-  return data.user ? { id: data.user.id, email: data.user.email ?? null } : null
+  const { data: s } = await supabase!.auth.getSession()
+  if (!s.session) return null
+  const { data, error } = await supabase!.auth.getUser()
+  if (data.user) return { id: data.user.id, email: data.user.email ?? null }
+  // Bez internetu getUser() nie dojdzie do serwera – nie wylogowuj, zostań przy zapisanej sesji
+  // (serwer i tak sprawdza token przy każdym zapytaniu).
+  if (error && isOffline(error)) return { id: s.session.user.id, email: s.session.user.email ?? null }
+  return null
 }
+export const isOffline = (e: unknown) => {
+  const x = (e ?? {}) as { name?: string; message?: string }
+  return !navigator.onLine || x.name === 'AuthRetryableFetchError' || /failed to fetch|network|load failed/i.test(x.message ?? '')
+}
+export class OfflineError extends Error { constructor() { super('Brak połączenia z internetem') } }
 export function onAuth(fn: () => void) {
   if (DEMO) return onChange(fn)
   const { data } = supabase!.auth.onAuthStateChange(() => fn())
@@ -69,7 +80,8 @@ export async function startDemo() { const s = load(); s.user = 'demo@brd.studio'
 // ---------- subskrypcja i monety ----------
 export async function getSubscription(): Promise<Subscription> {
   if (DEMO) return load().sub
-  const { data } = await supabase!.from('subscriptions').select('status, trial_ends_at, current_period_end').order('updated_at', { ascending: false }).limit(1)
+  const { data, error } = await supabase!.from('subscriptions').select('status, trial_ends_at, current_period_end').order('updated_at', { ascending: false }).limit(1)
+  if (error && isOffline(error)) throw new OfflineError()
   const r = data?.[0]
   if (!r) return { active: false, status: 'none', until: null }
   const until = r.current_period_end ?? r.trial_ends_at
