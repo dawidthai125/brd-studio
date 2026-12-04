@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "true",
+  "buildCommand": "node scripts/build-site.mts",
+  "outputDirectory": "site",
+  "cleanUrls": true,
+  "ignoreCommand": "git diff --quiet HEAD^ HEAD -- app/src/legal.ts app/src/components/glyph.ts scripts/build-site.mts vercel.json"
+}
