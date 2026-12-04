@@ -9,8 +9,8 @@ Status: wczesny etap budowy. Repo jest publiczne na czas tworzenia aplikacji, wi
 | Element | Zasada |
 |---|---|
 | Subskrypcja | 3 dni za darmo po podpięciu płatności w sklepie, potem 39,99 zł / mies. |
-| BRD Coins na start | 10 monet po pierwszej opłaconej płatności (nie w okresie próbnym) |
-| Generowanie bitu | 1 moneta (wartość w `app_config.coins.beat_cost`) |
+| BRD Coins w abonamencie | 10 monet przy każdej opłaconej płatności (co miesiąc; nie w okresie próbnym) |
+| Generowanie bitu | 1 moneta |
 | Dokupienie monet | pakiety BRD Coins jako zakupy jednorazowe w App Store / Google Play (`coin_products`) |
 | Wgranie własnego bitu, nagrywanie, miks | bez monet, w ramach subskrypcji |
 
