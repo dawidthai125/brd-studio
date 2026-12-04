@@ -1,10 +1,11 @@
 // Jedno API dla ekranów. Na żywo: Supabase (RLS). Demo: localStorage + pliki w pamięci.
 import { supabase, DEMO } from './supabase'
+export { BEAT_GEN } from './supabase'
 import { synthDemoBeat } from './audio'
 import { purchase, restore, IOS, SUB_ID } from './store'
 
 export type AssetKind = 'beat' | 'take' | 'mix' | 'master'
-export interface Project { id: string; title: string; bpm: number | null; musical_key: string | null; beat_asset_id: string | null; updated_at: string }
+export interface Project { id: string; title: string; bpm: number | null; musical_key: string | null; beat_asset_id: string | null; catalog_beat_id?: string | null; updated_at: string }
 export interface Asset { id: string; project_id: string | null; kind: AssetKind; source: string; storage_path: string; duration_s: number | null; meta: Record<string, unknown>; created_at: string }
 export interface Subscription { active: boolean; status: 'none' | 'trial' | 'active' | 'expired'; until: string | null }
 export interface LedgerRow { id: number | string; delta: number; reason: string; created_at: string }
@@ -136,6 +137,11 @@ export async function updateProject(id: string, patch: Partial<Project>) {
   if (error) throw error
   changed()
 }
+// Bit projektu: z katalogu (catalog_beat_id) albo własny (beat_asset_id) – zawsze jeden z nich.
+export async function setProjectBeat(projectId: string, a: Asset) {
+  const cat = isCatalog(a)
+  await updateProject(projectId, { beat_asset_id: cat ? null : a.id, catalog_beat_id: cat ? a.id : null, bpm: (a.meta.bpm as number) ?? null, musical_key: (a.meta.key as string) ?? null })
+}
 export async function deleteProject(id: string) {
   if (DEMO) { const s = load(); s.projects = s.projects.filter((p) => p.id !== id); s.assets = s.assets.filter((a) => a.project_id !== id); save(s); changed(); return }
   const { error } = await supabase!.from('projects').delete().eq('id', id)
@@ -173,12 +179,38 @@ export async function uploadAsset(blob: Blob, kind: AssetKind, projectId: string
   if (error) throw error
   changed(); return data
 }
+// ---------- katalog bitów BRD Studio (w cenie subskrypcji) ----------
+// Bity z katalogu mają kształt Asset (source 'catalog'), żeby ekrany obsługiwały je jak własne.
+const DEMO_CATALOG: [string, string, number, string, boolean][] = [
+  ['Kaseta', 'Boom bap', 90, 'A-moll', true], ['Beton', 'Drill', 140, 'C#-dur', false], ['Dym', 'Trap', 140, 'F-moll', true],
+]
+export async function listCatalog(): Promise<Asset[]> {
+  if (DEMO) {
+    return DEMO_CATALOG.map(([name, style, bpm, key, minor], i) => ({ id: `demo-cat-${i}`, project_id: null, kind: 'beat', source: 'catalog',
+      storage_path: `catalog:demo/${i}`, duration_s: 32, meta: { name, style, bpm, key, minor, demo: true }, created_at: now() }))
+  }
+  const { data, error } = await supabase!.from('catalog_beats').select('*').order('sort')
+  if (error) throw error
+  return data.map((c) => ({ id: c.id, project_id: null, kind: 'beat' as const, source: 'catalog', storage_path: 'catalog:' + c.storage_path,
+    duration_s: c.duration_s == null ? null : Number(c.duration_s), meta: { name: c.title, style: c.style, bpm: c.bpm == null ? null : Number(c.bpm), key: c.musical_key, provider: c.provider }, created_at: c.created_at }))
+}
+export const isCatalog = (a: Asset) => a.source === 'catalog'
+
 export async function assetUrl(a: Asset): Promise<string | null> {
+  if (isCatalog(a)) {
+    if (DEMO) {
+      if (!blobs.has(a.storage_path)) blobs.set(a.storage_path, await synthDemoBeat(Number(a.meta.bpm), !!a.meta.minor))
+      return URL.createObjectURL(blobs.get(a.storage_path)!)
+    }
+    const { data } = await supabase!.storage.from('catalog').createSignedUrl(a.storage_path.slice('catalog:'.length), 3600)
+    return data?.signedUrl ?? null
+  }
   if (DEMO) { const b = blobs.get(a.storage_path); return b ? URL.createObjectURL(b) : null }
   const { data } = await supabase!.storage.from('audio').createSignedUrl(a.storage_path, 3600)
   return data?.signedUrl ?? null
 }
 export async function deleteAsset(a: Asset) {
+  if (isCatalog(a)) throw new Error('Bitów z katalogu nie można usuwać')
   if (DEMO) { const s = load(); s.assets = s.assets.filter((x) => x.id !== a.id); save(s); blobs.delete(a.storage_path); changed(); return }
   await supabase!.storage.from('audio').remove([a.storage_path])
   const { error } = await supabase!.from('assets').delete().eq('id', a.id)

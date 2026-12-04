@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
-import { ChevronLeft, FolderOpen, Music2, Plus, UserRound, Sparkles } from 'lucide-react'
+import { ChevronLeft, FolderOpen, Music2, Plus, UserRound, Disc3 } from 'lucide-react'
 import { GLYPH, GLYPH_VIEWBOX } from './glyph'
 import { getBalance, onChange, createProject } from '../lib/api'
-import { DEMO } from '../lib/supabase'
+import { DEMO, BEAT_GEN } from '../lib/supabase'
 
 // ---------- logo ----------
 export function LogoIcon({ size = 40, radius }: { size?: number; radius?: number }) {
@@ -61,13 +61,13 @@ export function TopBar({ title, back, backTo, right }: { title: string; back?: b
     <div className="topbar">
       {back && <button className="back" onClick={() => (backTo ? nav(backTo, { replace: true }) : nav(-1))} aria-label="Wstecz"><ChevronLeft size={22} /></button>}
       {back ? <div className="title-sm">{title}</div> : <h1>{title}</h1>}
-      {right ?? <CoinChip />}
+      {right ?? (BEAT_GEN ? <CoinChip /> : null)}
     </div>
   )
 }
 
 export function DemoBanner() {
-  return DEMO ? <div className="demo-banner">Tryb demo – dane tylko na tym urządzeniu, płatności i generowanie symulowane.</div> : null
+  return DEMO ? <div className="demo-banner">Tryb demo – dane tylko na tym urządzeniu, {BEAT_GEN ? 'płatności i generowanie symulowane.' : 'płatności symulowane.'}</div> : null
 }
 
 export function Switch({ on, onChange: set, disabled }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
@@ -98,9 +98,9 @@ export function TabBar() {
   return (
     <nav className="tabbar">
       <NavLink to="/" end className={cls}><FolderOpen size={22} />Projekty</NavLink>
-      <NavLink to="/bity" className={cls}><Music2 size={22} />Bity</NavLink>
+      <NavLink to="/katalog" className={cls}><Disc3 size={22} />Katalog</NavLink>
       <button className="tab-fab" onClick={newProject} aria-label="Nowy projekt"><Plus size={28} strokeWidth={2.6} /></button>
-      <NavLink to="/generuj" className={cls}><Sparkles size={22} />Generuj</NavLink>
+      <NavLink to="/bity" className={cls}><Music2 size={22} />Moje bity</NavLink>
       <NavLink to="/konto" className={cls}><UserRound size={22} />Konto</NavLink>
     </nav>
   )

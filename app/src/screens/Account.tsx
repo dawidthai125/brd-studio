@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Crown, LogOut, Shield, FileText, Trash2, ChevronRight, Plus, Minus } from 'lucide-react'
-import { getSubscription, getBalance, getLedger, getPacks, buyPack, signOut, currentUser, demoFirstPayment, deleteAccount, restorePurchases, type CoinPack } from '../lib/api'
+import { getSubscription, getBalance, getLedger, getPacks, buyPack, signOut, currentUser, demoFirstPayment, deleteAccount, restorePurchases, BEAT_GEN, type CoinPack } from '../lib/api'
 import { DEMO } from '../lib/supabase'
 import { manageSubscription, NATIVE, PurchaseCancelled } from '../lib/store'
 import { DemoBanner, Sheet, TopBar, useData, useToast, errText } from '../components/ui'
@@ -43,6 +43,7 @@ export default function Account() {
       <TopBar title="Konto" right={<span />} />
       <DemoBanner />
 
+      {BEAT_GEN && <>
       <div className="card" style={{ background: 'var(--grad)', border: 0, color: '#fff' }}>
         <div className="small" style={{ fontWeight: 700, opacity: 0.85 }}>BRD Coins</div>
         <div style={{ fontSize: 48, fontWeight: 850, letterSpacing: '-0.03em', lineHeight: 1.1 }}>{bal ?? '–'}</div>
@@ -61,6 +62,8 @@ export default function Account() {
           </button>
         ))}
       </div>
+
+      </>}
 
       <div className="section-title">Subskrypcja</div>
       <div className="list-item">
@@ -82,10 +85,10 @@ export default function Account() {
         </div>
       )}
       {DEMO && sub?.status === 'trial' && (
-        <button className="btn block sm" style={{ marginTop: 10 }} onClick={() => demoFirstPayment().then(() => toast('Demo: pierwsza płatność, +10 BRD Coins'))}>Demo: zasymuluj koniec okresu próbnego</button>
+        <button className="btn block sm" style={{ marginTop: 10 }} onClick={() => demoFirstPayment().then(() => toast(BEAT_GEN ? 'Demo: pierwsza płatność, +10 BRD Coins' : 'Demo: pierwsza płatność'))}>Demo: zasymuluj koniec okresu próbnego</button>
       )}
 
-      {!!ledger?.length && <>
+      {BEAT_GEN && !!ledger?.length && <>
         <div className="section-title">Historia monet</div>
         <div className="card" style={{ padding: '4px 16px' }}>
           {ledger.map((l) => (
@@ -114,7 +117,7 @@ export default function Account() {
 
       <Sheet open={delOpen} onClose={() => setDelOpen(false)}>
         <h2 style={{ margin: '0 0 8px', fontSize: 20 }}>Usunąć konto na zawsze?</h2>
-        <p className="muted small" style={{ marginTop: 0 }}>Usuniemy wszystkie projekty, nagrania, bity, mastery i BRD Coins. Tego nie da się cofnąć.</p>
+        <p className="muted small" style={{ marginTop: 0 }}>Usuniemy wszystkie projekty, nagrania, bity, mastery{BEAT_GEN ? ' i BRD Coins' : ''}. Tego nie da się cofnąć.</p>
         {sub?.active && <p className="small" style={{ color: 'var(--warn)' }}>Subskrypcję anuluj osobno w ustawieniach App Store lub Google Play – usunięcie konta jej nie zatrzymuje.</p>}
         <label className="field"><span>Wpisz USUŃ, żeby potwierdzić</span><input className="input" value={delText} onChange={(e) => setDelText(e.target.value)} autoCapitalize="characters" /></label>
         <div className="spacer" />

@@ -31,12 +31,12 @@ const doc = (d: Doc) => `<h1>${esc(d.title)}</h1><p class="dim">Obowiązuje od $
 
 page('index.html', 'Studio nagrań w telefonie', `
 <section class="hero"><h1>Studio nagrań <span class="grad">w telefonie</span></h1>
-<p class="lead">Nagraj wokal na bicie, zmiksuj, wystrój BRD TUNE i zrób master gotowy do wydania. Bit wgrywasz własny albo generujesz z opisu.</p></section>
+<p class="lead">Nagraj wokal na bicie, zmiksuj, wystrój BRD TUNE i zrób master gotowy do wydania. Bit wybierasz z katalogu BRD Studio albo wgrywasz własny.</p></section>
 <div class="cards">
 <div class="card"><h3>Nagrywanie na bicie</h3><p>Wokal w słuchawkach, wiele podejść, synchronizacja z bitem.</p></div>
 <div class="card"><h3>Miks i BRD TUNE</h3><p>Głośność, wygładzenie i strojenie wokalu do tonacji bitu.</p></div>
 <div class="card"><h3>Master</h3><p>Głośność jak w streamingu, bez przesterów na szczytach.</p></div>
-<div class="card"><h3>Bity z opisu</h3><p>10 BRD Coins co miesiąc w subskrypcji, 1 moneta = 1 bit.</p></div>
+<div class="card"><h3>Katalog bitów</h3><p>Gotowe bity BRD Studio w cenie subskrypcji albo Twój własny bit.</p></div>
 </div>
 <p class="center">Subskrypcja: 3 dni za darmo, potem 39,99 zł miesięcznie. Aplikacja na iOS i Androida – wkrótce w App Store i Google Play.</p>
 <section><h2>Wydawca</h2><p>${esc(OWNER.name)}<br>${esc(OWNER.address)}<br>NIP ${esc(OWNER.nip)}<br>Kontakt: <a href="mailto:${esc(OWNER.email)}">${esc(OWNER.email)}</a></p></section>`)

@@ -19,7 +19,8 @@ export const TERMS: Doc = {
       'Regulamin określa zasady korzystania z aplikacji na iOS i Androida. Korzystając z aplikacji, akceptujesz regulamin.',
     ]],
     ['2. Co robi aplikacja', [
-      'BRD Studio służy do nagrywania wokalu na bicie, miksu, strojenia wokalu BRD TUNE, masteringu oraz generowania bitów z opisu.',
+      'BRD Studio służy do nagrywania wokalu na bicie, miksu, strojenia wokalu BRD TUNE i masteringu. W aplikacji jest katalog bitów BRD Studio; możesz też wgrać własny bit.',
+      'Generowanie bitów z opisu udostępnimy w późniejszej wersji aplikacji. Do tego czasu nie sprzedajemy pakietów BRD Coins.',
       'Do korzystania potrzebne jest konto (e-mail, Apple albo Google) i urządzenie z mikrofonem.',
     ]],
     ['3. Subskrypcja', [
@@ -29,7 +30,7 @@ export const TERMS: Doc = {
       'Zwroty płatności rozpatruje sklep (Apple lub Google) według swoich zasad.',
     ]],
     ['4. BRD Coins', [
-      'BRD Coins to jednostki w aplikacji do generowania bitów: 1 moneta = 1 wygenerowany bit.',
+      'BRD Coins to jednostki w aplikacji do generowania bitów: 1 moneta = 1 wygenerowany bit. Ten punkt stosuje się od chwili udostępnienia generowania bitów.',
       'Za każdy opłacony miesiąc subskrypcji dostajesz 10 BRD Coins. W okresie próbnym monety nie są przyznawane.',
       'Z aktywną subskrypcją możesz dokupić pakiety: 10 BRD Coins za 14,99 zł albo 50 BRD Coins za 39,99 zł.',
       'Monety nie mają wartości pieniężnej, nie podlegają wymianie na pieniądze ani przeniesieniu na inne konto. Przepadają przy usunięciu konta.',
@@ -41,6 +42,7 @@ export const TERMS: Doc = {
     ]],
     ['6. Twoje nagrania i bity', [
       'Nagrania, miksy i mastery, które tworzysz, należą do Ciebie. Udzielasz nam tylko zgody na ich przechowywanie i przetwarzanie w celu działania aplikacji.',
+      'Bity z katalogu BRD Studio możesz wykorzystywać w utworach nagranych w aplikacji, także komercyjnie, przez cały czas – również po zakończeniu subskrypcji. Licencja jest niewyłączna: z tego samego bitu mogą korzystać inne osoby. Nie wolno sprzedawać ani udostępniać samych bitów (bez Twojego wokalu) jako bitów lub podkładów. Bity z katalogu powstały z pomocą modelu AI.',
       'Bity wygenerowane w aplikacji możesz wykorzystywać w swoich utworach, także komercyjnie. Bity tworzy model AI, więc podobne brzmienia mogą powstać też u innych osób; nie gwarantujemy wyłączności.',
       'Nie wolno wgrywać cudzych utworów, do których nie masz praw, ani treści niezgodnych z prawem.',
     ]],

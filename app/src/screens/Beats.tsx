@@ -1,13 +1,13 @@
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Upload, Play, Pause, Trash2, Sparkles, Music2 } from 'lucide-react'
-import { listAssets, uploadAsset, deleteAsset, assetUrl, type Asset } from '../lib/api'
+import { listAssets, uploadAsset, deleteAsset, assetUrl, BEAT_GEN, type Asset } from '../lib/api'
 import { loadBuffer, fmtTime } from '../lib/audio'
 import { DemoBanner, TopBar, useData, useToast, errText } from '../components/ui'
 
 export function beatName(a: Asset) { return (a.meta.name as string) || (a.source === 'upload' ? 'Wgrany bit' : 'Bit') }
 export function beatInfo(a: Asset) {
-  return [a.meta.bpm && `${a.meta.bpm} BPM`, a.meta.key as string, a.duration_s && fmtTime(Number(a.duration_s)), a.meta.generated ? 'z opisu' : a.source === 'upload' ? 'wgrany' : null]
+  return [a.source === 'catalog' ? a.meta.style as string : null, a.meta.bpm && `${a.meta.bpm} BPM`, a.meta.key as string, a.duration_s && fmtTime(Number(a.duration_s)), a.meta.generated ? 'z opisu' : a.source === 'upload' ? 'wgrany' : null]
     .filter(Boolean).join(' · ')
 }
 
@@ -19,7 +19,7 @@ export async function pickAndUploadBeat(file: File, projectId: string | null) {
   return uploadAsset(file, 'beat', projectId, { name: file.name.replace(/\.[^.]+$/, ''), duration: Math.round(buf.duration) })
 }
 
-export function BeatRow({ a, onPick, onDelete }: { a: Asset; onPick?: () => void; onDelete?: () => void }) {
+export function BeatRow({ a, onPick, onDelete, pickLabel }: { a: Asset; onPick?: () => void; onDelete?: () => void; pickLabel?: string }) {
   const [audio] = useState(() => new Audio())
   const [playing, setPlaying] = useState(false)
   const toggle = async (e: React.MouseEvent) => {
@@ -37,6 +37,7 @@ export function BeatRow({ a, onPick, onDelete }: { a: Asset; onPick?: () => void
         <div className="item-sub">{beatInfo(a)}</div>
       </div>
       {a.meta.generated ? <span className="tag hot">AI</span> : null}
+      {pickLabel && <button className="btn sm primary" onClick={(e) => { e.stopPropagation(); onPick?.() }}>{pickLabel}</button>}
       {onDelete && <button className="icon-btn" onClick={(e) => { e.stopPropagation(); onDelete() }} aria-label="Usuń"><Trash2 size={18} /></button>}
     </div>
   )
@@ -57,17 +58,17 @@ export default function Beats() {
 
   return (
     <div className="screen">
-      <TopBar title="Bity" />
+      <TopBar title="Moje bity" />
       <DemoBanner />
       <div className="row">
         <button className="btn grow" disabled={busy} onClick={() => file.current?.click()}><Upload size={18} />{busy ? 'Wgrywanie…' : 'Wgraj bit'}</button>
-        <button className="btn primary grow" onClick={() => nav('/generuj')}><Sparkles size={18} />Generuj</button>
+        {BEAT_GEN && <button className="btn primary grow" onClick={() => nav('/generuj')}><Sparkles size={18} />Generuj</button>}
       </div>
       <input ref={file} type="file" accept="audio/*" hidden onChange={(e) => onFile(e.target.files?.[0])} />
 
       <div className="section-title">Moje bity</div>
       {!beats?.length && (
-        <div className="empty"><div className="big"><Music2 size={30} /></div>Nie masz jeszcze bitów. Wgraj plik MP3/WAV albo wygeneruj bit z opisu.</div>
+        <div className="empty"><div className="big"><Music2 size={30} /></div>Nie masz jeszcze własnych bitów. Wgraj plik MP3/WAV albo wybierz bit z zakładki Katalog.</div>
       )}
       {beats?.map((a) => <BeatRow key={a.id} a={a} onDelete={async () => { if (confirm('Usunąć ten bit?')) await deleteAsset(a) }} />)}
     </div>

@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import './styles.css'
-import { changed, currentUser, getSubscription, onAuth, onChange, type Subscription } from './lib/api'
+import { changed, currentUser, getSubscription, onAuth, onChange, BEAT_GEN, type Subscription } from './lib/api'
 import { initStore } from './lib/store'
 import { TabBar, ToastProvider, LogoIcon } from './components/ui'
 import Login from './screens/Login'
@@ -10,6 +10,7 @@ import Paywall from './screens/Paywall'
 import Projects from './screens/Projects'
 import Beats from './screens/Beats'
 import Generate from './screens/Generate'
+import Catalog from './screens/Catalog'
 import Studio from './screens/Studio'
 import Account from './screens/Account'
 import Legal from './screens/Legal'
@@ -42,7 +43,8 @@ function App() {
       <Routes>
         <Route path="/" element={<><Projects /><TabBar /></>} />
         <Route path="/bity" element={<><Beats /><TabBar /></>} />
-        <Route path="/generuj" element={<><Generate /><TabBar /></>} />
+        <Route path="/katalog" element={<><Catalog /><TabBar /></>} />
+        {BEAT_GEN && <Route path="/generuj" element={<><Generate /><TabBar /></>} />}
         <Route path="/konto" element={<><Account /><TabBar /></>} />
         <Route path="/p/:id" element={<Studio />} />
         <Route path="*" element={<Navigate to="/" replace />} />

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Download, Wand2, Loader2, MoreHorizontal, Pencil, Music2 } from 'lucide-react'
-import { getProject, updateProject, deleteProject, listAssets, uploadAsset, deleteAsset, assetUrl, type Asset } from '../lib/api'
+import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Download, Wand2, Loader2, MoreHorizontal, Pencil, Music2, Disc3 } from 'lucide-react'
+import { getProject, updateProject, deleteProject, listAssets, listCatalog, setProjectBeat, uploadAsset, deleteAsset, assetUrl, BEAT_GEN, type Asset } from '../lib/api'
 import { Player, Recorder, calibrateLatency, calibratedLatency, clearCalibration, loadBuffer, peaks, renderMix, toWav, fmtTime, defaultMix, type MixSettings } from '../lib/audio'
 import { master as runMaster } from '../lib/master'
 import { brdTune, estimateKey, keyId, keyName, parseKey, NOTES, type Key } from '../lib/tune'
@@ -23,8 +23,9 @@ export default function Studio() {
   const [project] = useData(() => getProject(id), [id])
   const [assets] = useData(() => listAssets({ projectId: id }), [id])
   const [allBeats] = useData(() => listAssets({ kind: 'beat' }))
+  const [catalog] = useData(() => listCatalog())
 
-  const beat = useMemo(() => allBeats?.find((a) => a.id === project?.beat_asset_id) ?? null, [allBeats, project])
+  const beat = useMemo(() => (project?.catalog_beat_id ? catalog?.find((a) => a.id === project.catalog_beat_id) : allBeats?.find((a) => a.id === project?.beat_asset_id)) ?? null, [allBeats, catalog, project])
   const takes = useMemo(() => assets?.filter((a) => a.kind === 'take') ?? [], [assets])
   const masters = useMemo(() => assets?.filter((a) => a.kind === 'master') ?? [], [assets])
   const [mainId, setMainId] = useState<string | null>(() => localStorage.getItem(mainKey(id)))
@@ -156,7 +157,7 @@ export default function Studio() {
   const [menuOpen, setMenuOpen] = useState(false)
   const file = useRef<HTMLInputElement>(null)
   const setBeat = async (a: Asset) => {
-    await updateProject(id, { beat_asset_id: a.id, bpm: (a.meta.bpm as number) ?? null, musical_key: (a.meta.key as string) ?? null })
+    await setProjectBeat(id, a)
     setPickOpen(false)
   }
   const onFile = async (f?: File) => {
@@ -197,12 +198,13 @@ export default function Studio() {
           </>
         ) : (
           <div className="stack">
-            <p className="muted" style={{ margin: 0 }}>Na czym nagrywasz? Wybierz bit, wgraj własny albo wygeneruj nowy.</p>
+            <p className="muted" style={{ margin: 0 }}>Na czym nagrywasz? Wybierz bit z katalogu BRD Studio albo wgraj własny.</p>
+            <button className="btn primary block" onClick={() => setPickOpen(true)}><Disc3 size={18} />Katalog bitów BRD Studio</button>
             <div className="row">
               <button className="btn grow" onClick={() => setPickOpen(true)}><Music2 size={18} />Moje bity</button>
               <button className="btn grow" onClick={() => file.current?.click()}><Upload size={18} />Wgraj</button>
             </div>
-            <button className="btn primary block" onClick={() => nav(`/generuj?p=${id}`)}><Sparkles size={18} />Wygeneruj z opisu<span className="tag" style={{ background: 'rgba(0,0,0,.22)', color: '#fff' }}>1 coin</span></button>
+            {BEAT_GEN && <button className="btn block" onClick={() => nav(`/generuj?p=${id}`)}><Sparkles size={18} />Wygeneruj z opisu<span className="tag">1 coin</span></button>}
           </div>
         )}
       </section>
@@ -289,10 +291,13 @@ export default function Studio() {
       <Sheet open={pickOpen} onClose={() => setPickOpen(false)}>
         <div className="row" style={{ marginBottom: 12 }}><h2 className="grow" style={{ margin: 0, fontSize: 20 }}>Wybierz bit</h2>
           <button className="btn sm" onClick={() => file.current?.click()}><Upload size={16} />Wgraj</button></div>
-        {!allBeats?.length && <div className="empty">Brak bitów. Wgraj plik albo wygeneruj nowy.</div>}
+        <div className="section-title">Katalog BRD Studio</div>
+        {catalog?.map((a) => <BeatRow key={a.id} a={a} onPick={() => setBeat(a)} />)}
+        <div className="section-title">Moje bity</div>
+        {!allBeats?.length && <div className="empty">Nie masz własnych bitów. Wgraj plik MP3/WAV.</div>}
         {allBeats?.map((a) => <BeatRow key={a.id} a={a} onPick={() => setBeat(a)} />)}
-        <div className="spacer" />
-        <button className="btn primary block" onClick={() => nav(`/generuj?p=${id}`)}><Sparkles size={18} />Wygeneruj nowy · 1 BRD Coin</button>
+        {BEAT_GEN && <><div className="spacer" />
+        <button className="btn primary block" onClick={() => nav(`/generuj?p=${id}`)}><Sparkles size={18} />Wygeneruj nowy · 1 BRD Coin</button></>}
       </Sheet>
 
       <Sheet open={calOpen} onClose={() => setCalOpen(false)}>

@@ -31,14 +31,14 @@ export default function Projects() {
         </div>
       )}
       {projects?.map((p) => {
-        const step = p.beat_asset_id ? 'Bit wybrany' : 'Wybierz bit'
+        const step = (p.beat_asset_id || p.catalog_beat_id) ? 'Bit wybrany' : 'Wybierz bit'
         return (
           <button key={p.id} className="list-item" style={{ width: '100%', textAlign: 'left' }} onClick={() => nav(`/p/${p.id}`)}>
-            <div className={'thumb' + (p.beat_asset_id ? ' grad' : '')}><Disc3 size={24} color={p.beat_asset_id ? '#fff' : 'var(--dim)'} /></div>
+            <div className={'thumb' + ((p.beat_asset_id || p.catalog_beat_id) ? ' grad' : '')}><Disc3 size={24} color={(p.beat_asset_id || p.catalog_beat_id) ? '#fff' : 'var(--dim)'} /></div>
             <div className="grow">
               <div className="item-title ellipsis">{p.title}</div>
               <div className="item-sub">{[p.bpm && `${Math.round(p.bpm)} BPM`, p.musical_key, ago(p.updated_at)].filter(Boolean).join(' · ')}</div>
-              <div style={{ marginTop: 6 }}><span className={'tag' + (p.beat_asset_id ? ' ok' : ' warn')}>{step}</span></div>
+              <div style={{ marginTop: 6 }}><span className={'tag' + ((p.beat_asset_id || p.catalog_beat_id) ? ' ok' : ' warn')}>{step}</span></div>
             </div>
             <ChevronRight size={20} color="var(--dim)" />
           </button>
