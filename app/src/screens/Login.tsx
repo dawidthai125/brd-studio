@@ -42,7 +42,7 @@ export default function Login() {
         </div>
       ) : (
         <form className="card" onSubmit={(e) => { e.preventDefault(); void run(async () => {
-          if (await signInEmail(email, pass, register)) { toast('Sprawdź skrzynkę i kliknij link potwierdzający, potem zaloguj się.'); setRegister(false) }
+          if (await signInEmail(email, pass, register)) { toast('Sprawdź skrzynkę i kliknij link potwierdzający. Jeśli masz już konto na ten e-mail – po prostu się zaloguj.'); setRegister(false) }
         }) }}>
           <div className="seg">
             <button type="button" className={!register ? 'on' : ''} onClick={() => setRegister(false)}>Logowanie</button>
