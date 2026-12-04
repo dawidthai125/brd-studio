@@ -6,7 +6,7 @@ import { TopBar } from '../components/ui'
 export const OWNER = {
   name: '[NAZWA FIRMY / IMIĘ I NAZWISKO]',
   address: '[ADRES]',
-  nip: '[NIP]',
+  nip: '8952035524',
   email: '[E-MAIL KONTAKTOWY]',
 }
 const UPDATED = '[DATA]'
