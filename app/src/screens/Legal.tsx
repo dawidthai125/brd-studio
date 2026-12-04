@@ -4,8 +4,8 @@ import { useLocation } from 'react-router-dom'
 import { TopBar } from '../components/ui'
 
 export const OWNER = {
-  name: '[NAZWA FIRMY / IMIĘ I NAZWISKO]',
-  address: '[ADRES]',
+  name: 'Dawid Thai Thanh',
+  address: 'ul. Poświęcka 17C/26, 51-128 Wrocław',
   nip: '8952035524',
   email: '[E-MAIL KONTAKTOWY]',
 }
