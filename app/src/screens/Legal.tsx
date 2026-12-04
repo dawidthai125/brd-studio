@@ -7,7 +7,7 @@ export const OWNER = {
   name: 'Dawid Thai Thanh',
   address: 'ul. Poświęcka 17C/26, 51-128 Wrocław',
   nip: '8952035524',
-  email: '[E-MAIL KONTAKTOWY]',
+  email: 'dawid.thai@int.pl',
 }
 const UPDATED = '[DATA]'
 
