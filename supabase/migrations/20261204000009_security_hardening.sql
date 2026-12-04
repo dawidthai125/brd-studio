@@ -50,3 +50,16 @@ create policy "audio – wgrywanie do siebie" on storage.objects for insert to a
   );
 
 update storage.buckets set file_size_limit = 62914560 where id = 'audio';
+
+-- 5. Funkcja limitu poza publicznym API (schemat private nie jest wystawiony przez REST).
+create schema if not exists private;
+revoke all on schema private from public, anon;
+grant usage on schema private to authenticated;
+alter function public.my_storage_used() set schema private;
+drop policy if exists "audio – wgrywanie do siebie" on storage.objects;
+create policy "audio – wgrywanie do siebie" on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'audio'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+    and private.my_storage_used() < 1073741824
+  );
