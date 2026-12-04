@@ -41,7 +41,9 @@ export default function Login() {
           {DEMO && <button className="btn ghost block small" onClick={() => run(startDemo)}>Wejdź w trybie demo</button>}
         </div>
       ) : (
-        <form className="card" onSubmit={(e) => { e.preventDefault(); void run(() => signInEmail(email, pass, register)) }}>
+        <form className="card" onSubmit={(e) => { e.preventDefault(); void run(async () => {
+          if (await signInEmail(email, pass, register)) { toast('Sprawdź skrzynkę i kliknij link potwierdzający, potem zaloguj się.'); setRegister(false) }
+        }) }}>
           <div className="seg">
             <button type="button" className={!register ? 'on' : ''} onClick={() => setRegister(false)}>Logowanie</button>
             <button type="button" className={register ? 'on' : ''} onClick={() => setRegister(true)}>Nowe konto</button>

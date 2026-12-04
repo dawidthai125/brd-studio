@@ -45,10 +45,12 @@ export function onAuth(fn: () => void) {
   const { data } = supabase!.auth.onAuthStateChange(() => fn())
   return () => data.subscription.unsubscribe()
 }
-export async function signInEmail(email: string, password: string, register: boolean) {
-  if (DEMO) { const s = load(); s.user = email; save(s); changed(); return }
+// Zwraca true, gdy konto założono, ale trzeba jeszcze potwierdzić e-mail (brak sesji po rejestracji).
+export async function signInEmail(email: string, password: string, register: boolean): Promise<boolean> {
+  if (DEMO) { const s = load(); s.user = email; save(s); changed(); return false }
   const r = register ? await supabase!.auth.signUp({ email, password }) : await supabase!.auth.signInWithPassword({ email, password })
   if (r.error) throw r.error
+  return register && !r.data.session
 }
 export async function signInProvider(provider: 'apple' | 'google') {
   if (DEMO) { const s = load(); s.user = provider === 'apple' ? 'Apple ID' : 'Google'; save(s); changed(); return }

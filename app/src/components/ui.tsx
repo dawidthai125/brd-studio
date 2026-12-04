@@ -42,7 +42,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return <ToastCtx.Provider value={show}>{children}{t && <div className={'toast' + (t.err ? ' err' : '')}>{t.text}</div>}</ToastCtx.Provider>
 }
 export const useToast = () => useContext(ToastCtx)
-export const errText = (e: unknown) => (e instanceof Error ? e.message : 'Coś poszło nie tak')
+// Komunikaty serwera logowania (Supabase Auth) przychodzą po angielsku – pokazuj je po polsku.
+const PL: [RegExp, string][] = [
+  [/invalid login credentials/i, 'Zły e-mail lub hasło.'],
+  [/user already registered|already been registered/i, 'Konto z tym e-mailem już istnieje – zaloguj się.'],
+  [/email not confirmed/i, 'Potwierdź e-mail – kliknij link, który wysłaliśmy na Twoją skrzynkę.'],
+  [/password should be at least/i, 'Hasło musi mieć co najmniej 8 znaków.'],
+  [/(unable to validate email|invalid format|email address .* is invalid)/i, 'Nieprawidłowy adres e-mail.'],
+  [/rate limit|too many requests|for security purposes/i, 'Za dużo prób. Spróbuj ponownie za chwilę.'],
+  [/failed to fetch|network ?error|load failed/i, 'Brak połączenia z internetem.'],
+]
+export const errText = (e: unknown) => {
+  if (!(e instanceof Error)) return 'Coś poszło nie tak'
+  return PL.find(([re]) => re.test(e.message))?.[1] ?? e.message
+}
 
 // ---------- elementy ----------
 export function CoinChip() {
