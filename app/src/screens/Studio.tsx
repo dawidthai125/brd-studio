@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Download, Wand2, Loader2, MoreHorizontal, Pencil, Music2 } from 'lucide-react'
-import { getProject, updateProject, deleteProject, listAssets, uploadAsset, deleteAsset, assetUrl, requestMaster, type Asset } from '../lib/api'
+import { getProject, updateProject, deleteProject, listAssets, uploadAsset, deleteAsset, assetUrl, type Asset } from '../lib/api'
 import { Player, Recorder, loadBuffer, peaks, renderMix, toWav, fmtTime, defaultMix, type MixSettings } from '../lib/audio'
+import { master as runMaster } from '../lib/master'
 import { Sheet, Switch, TopBar, Wave, useData, useToast, errText } from '../components/ui'
 import { BeatRow, beatName, beatInfo, pickAndUploadBeat } from './Beats'
 
@@ -102,13 +103,18 @@ export default function Studio() {
       setMixedOnce(true); localStorage.setItem(mixKey(id) + '-done', '1')
     } catch (e) { toast(errText(e), true) } finally { setBusy(null) }
   }
+  const [loud, setLoud] = useState<'stream' | 'club'>('stream')
+  const [masterStep, setMasterStep] = useState('')
   const master = async () => {
     setBusy('master')
     try {
-      const wav = toWav(await renderMix(beatBuf, vocBuf, vocalMix))
-      await requestMaster(id, wav); toast('Master gotowy')
+      const mixBuf = await renderMix(beatBuf, vocBuf, vocalMix)
+      const r = await runMaster(mixBuf, { targetLufs: loud === 'stream' ? -14 : -11, ceilingDbtp: -1 }, setMasterStep)
+      setMasterStep('Zapisuję')
+      await uploadAsset(toWav(r.buffer), 'master', id, { name: 'Master', lufs: r.lufs, true_peak: r.truePeak, target: loud, duration: Math.round(r.buffer.duration) }, 'render')
+      toast(`Master gotowy: ${r.lufs} LUFS`)
       setMixedOnce(true); localStorage.setItem(mixKey(id) + '-done', '1')
-    } catch (e) { toast(errText(e), true) } finally { setBusy(null) }
+    } catch (e) { toast(errText(e), true) } finally { setBusy(null); setMasterStep('') }
   }
 
   // wybór bitu
@@ -209,12 +215,17 @@ export default function Studio() {
       {/* 4. MASTER */}
       <section className={'card stage' + (!done[1] ? ' locked' : '')}>
         <div className="stage-head"><span className={'stage-num ' + stepCls(3)}>{done[3] ? <Check size={16} /> : 4}</span><h2>Master</h2></div>
-        <p className="muted small" style={{ marginTop: 0 }}>Wyrównana głośność (-14 LUFS) i brzmienie gotowe do Spotify, YouTube i TikToka.</p>
-        <button className="btn primary block" disabled={!vocBuf || busy !== null} onClick={master}>{busy === 'master' ? <><Loader2 size={18} className="spin" />Robię master…</> : <><Wand2 size={18} />Zrób master</>}</button>
+        <p className="muted small" style={{ marginTop: 0 }}>Barwa, kompresja i limiter. Wyrównana głośność, bez przesterów na szczytach.</p>
+        <div className="seg" style={{ marginBottom: 12 }}>
+          <button className={loud === 'stream' ? 'on' : ''} onClick={() => setLoud('stream')}>Streaming · -14 LUFS</button>
+          <button className={loud === 'club' ? 'on' : ''} onClick={() => setLoud('club')}>Głośno · -11 LUFS</button>
+        </div>
+        <button className="btn primary block" disabled={!vocBuf || busy !== null} onClick={master}>{busy === 'master' ? <><Loader2 size={18} className="spin" />{masterStep || 'Robię master'}…</> : <><Wand2 size={18} />Zrób master</>}</button>
         {masters.map((m) => (
           <div key={m.id} className="list-item" style={{ marginTop: 12, padding: 10 }}>
-            <span className="tag ok">Gotowy</span>
-            <div className="grow small">{new Date(m.created_at).toLocaleString('pl-PL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>
+            <MasterPlay a={m} />
+            <div className="grow small"><div style={{ fontWeight: 700 }}>{m.meta.lufs != null ? `${m.meta.lufs} LUFS · szczyt ${m.meta.true_peak} dB` : 'Master'}</div>
+              <div className="dim">{new Date(m.created_at).toLocaleString('pl-PL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div></div>
             <button className="icon-btn" onClick={async () => { const u = await assetUrl(m); if (u) { const b = await (await fetch(u)).blob(); download(b, `${project?.title || 'BRD'} - master.wav`) } }} aria-label="Pobierz"><Download size={18} /></button>
           </div>
         ))}
@@ -237,5 +248,18 @@ export default function Studio() {
         <button className="btn block danger" onClick={async () => { if (confirm('Usunąć projekt razem z nagraniami?')) { await deleteProject(id); nav('/', { replace: true }) } }}><Trash2 size={18} />Usuń projekt</button>
       </Sheet>
     </div>
+  )
+}
+
+function MasterPlay({ a }: { a: Asset }) {
+  const [audio] = useState(() => new Audio())
+  const [on, setOn] = useState(false)
+  useEffect(() => () => audio.pause(), [audio])
+  return (
+    <button className="icon-btn play" aria-label={on ? 'Pauza' : 'Odtwórz master'} onClick={async () => {
+      if (on) { audio.pause(); setOn(false); return }
+      if (!audio.src) { const u = await assetUrl(a); if (!u) return; audio.src = u }
+      audio.onended = () => setOn(false); await audio.play(); setOn(true)
+    }}>{on ? <Pause size={20} /> : <Play size={20} style={{ marginLeft: 2 }} />}</button>
   )
 }

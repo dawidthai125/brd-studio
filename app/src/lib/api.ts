@@ -152,7 +152,7 @@ export async function listAssets(filter: { projectId?: string; kind?: AssetKind 
   if (error) throw error
   return data
 }
-export async function uploadAsset(blob: Blob, kind: AssetKind, projectId: string | null, meta: Record<string, unknown>, source: 'upload' | 'record' = 'upload'): Promise<Asset> {
+export async function uploadAsset(blob: Blob, kind: AssetKind, projectId: string | null, meta: Record<string, unknown>, source: 'upload' | 'record' | 'render' = 'upload'): Promise<Asset> {
   const ext = blob.type.includes('wav') ? 'wav' : blob.type.includes('mp4') ? 'm4a' : blob.type.includes('mpeg') ? 'mp3' : 'webm'
   if (DEMO) {
     const a: Asset = { id: uid(), project_id: projectId, kind, source, storage_path: `demo/${uid()}.${ext}`, duration_s: (meta.duration as number) ?? null, meta, created_at: now() }
@@ -193,13 +193,4 @@ export async function generateBeat(req: BeatRequest): Promise<Asset> {
   const { data, error } = await supabase!.functions.invoke('beat-create', { body: req })
   if (error) throw new NotReadyError('Generowanie bitów uruchomimy po podłączeniu serwera GPU.')
   changed(); return data as Asset
-}
-export async function requestMaster(projectId: string, mix: Blob): Promise<Asset> {
-  if (DEMO) {
-    await new Promise((r) => setTimeout(r, 2200))
-    return uploadAsset(mix, 'master', projectId, { name: 'Master', lufs: -14, demo_note: 'w demo master = miks' })
-  }
-  const { data, error } = await supabase!.functions.invoke('master-create', { body: { projectId } })
-  if (error) throw new NotReadyError('Mastering na serwerze uruchomimy w etapie 3.')
-  return data as Asset
 }
