@@ -109,8 +109,17 @@ export default function Studio() {
       rec.current.start(beatBuf, mix.beatGain); setRecState('on')
     } catch { toast('Brak dostępu do mikrofonu. Zezwól w ustawieniach telefonu.', true); rec.current?.close() }
   }
+  // Android/iOS odcinają mikrofon aplikacji w tle – zamiast nagrywać ciszę, zapisz nagranie do tego miejsca.
+  const leftApp = useRef(false)
+  useEffect(() => {
+    if (recState !== 'on') return
+    const onHide = () => { if (document.hidden) { leftApp.current = true; void stopRec() } }
+    document.addEventListener('visibilitychange', onHide)
+    return () => document.removeEventListener('visibilitychange', onHide)
+  }, [recState]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const stopRec = async () => {
-    if (!rec.current) return
+    if (!rec.current || recState !== 'on') return
     setRecState('saving')
     try {
       const blob = await rec.current.stop()
@@ -119,8 +128,13 @@ export default function Studio() {
       const buf = await loadBuffer(blob)
       const t = await uploadAsset(blob, 'take', id, { name: `Podejście ${nextTakeNo(takes)}`, duration: Math.round(buf.duration * 10) / 10, latency, ...(bleed ? { bleed_removed_db: bleed } : {}) }, 'record')
       setMainId(t.id); localStorage.setItem(mainKey(id), t.id)
-      toast(bleed ? `Nagranie zapisane. Usunięto bit z mikrofonu (−${bleed} dB).` : 'Nagranie zapisane')
-    } catch (e) { toast(errText(e), true) } finally { setRecState('idle'); setRecT(0); setLevel(0) }
+      const msg = bleed ? `Nagranie zapisane. Usunięto bit z mikrofonu (−${bleed} dB).` : 'Nagranie zapisane'
+      if (!leftApp.current) toast(msg)
+      else { // pokaż dopiero po powrocie do aplikacji
+        const show = () => { if (document.hidden) return; document.removeEventListener('visibilitychange', show); toast('Nagrywanie zatrzymane, bo wyszedłeś z aplikacji. ' + msg) }
+        if (document.hidden) document.addEventListener('visibilitychange', show); else show()
+      }
+    } catch (e) { toast(errText(e), true) } finally { setRecState('idle'); setRecT(0); setLevel(0); leftApp.current = false }
   }
 
   // kalibracja opóźnienia (głośnik → mikrofon)
