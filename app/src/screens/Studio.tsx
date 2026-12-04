@@ -1,0 +1,241 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Download, Wand2, Loader2, MoreHorizontal, Pencil, Music2 } from 'lucide-react'
+import { getProject, updateProject, deleteProject, listAssets, uploadAsset, deleteAsset, assetUrl, requestMaster, type Asset } from '../lib/api'
+import { Player, Recorder, loadBuffer, peaks, renderMix, toWav, fmtTime, defaultMix, type MixSettings } from '../lib/audio'
+import { Sheet, Switch, TopBar, Wave, useData, useToast, errText } from '../components/ui'
+import { BeatRow, beatName, beatInfo, pickAndUploadBeat } from './Beats'
+
+const mixKey = (id: string) => `brd-mix-${id}`
+const mainKey = (id: string) => `brd-main-take-${id}`
+
+function download(blob: Blob, name: string) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+}
+
+export default function Studio() {
+  const { id = '' } = useParams()
+  const nav = useNavigate()
+  const toast = useToast()
+  const [project] = useData(() => getProject(id), [id])
+  const [assets] = useData(() => listAssets({ projectId: id }), [id])
+  const [allBeats] = useData(() => listAssets({ kind: 'beat' }))
+
+  const beat = useMemo(() => allBeats?.find((a) => a.id === project?.beat_asset_id) ?? null, [allBeats, project])
+  const takes = useMemo(() => assets?.filter((a) => a.kind === 'take') ?? [], [assets])
+  const masters = useMemo(() => assets?.filter((a) => a.kind === 'master') ?? [], [assets])
+  const [mainId, setMainId] = useState<string | null>(() => localStorage.getItem(mainKey(id)))
+  const mainTake = takes.find((t) => t.id === mainId) ?? takes[0] ?? null
+
+  // bufory audio
+  const [beatBuf, setBeatBuf] = useState<AudioBuffer | null>(null)
+  const [vocBuf, setVocBuf] = useState<AudioBuffer | null>(null)
+  useEffect(() => { setBeatBuf(null); if (beat) assetUrl(beat).then((u) => { if (u) return loadBuffer(u).then(setBeatBuf) }).catch(() => toast('Nie udało się wczytać bitu', true)) }, [beat?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setVocBuf(null); if (mainTake) assetUrl(mainTake).then((u) => { if (u) return loadBuffer(u).then(setVocBuf) }).catch(() => {}) }, [mainTake?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const beatPeaks = useMemo(() => (beatBuf ? peaks(beatBuf, 72) : null), [beatBuf])
+
+  // miks
+  const [mix, setMix] = useState<MixSettings>(() => ({ ...defaultMix, ...JSON.parse(localStorage.getItem(mixKey(id)) || '{}') }))
+  useEffect(() => localStorage.setItem(mixKey(id), JSON.stringify(mix)), [id, mix])
+  const vocalMix = { ...mix, vocalOffset: mix.vocalOffset - Number(mainTake?.meta.latency ?? 0) }
+
+  // odtwarzanie
+  const player = useRef(new Player())
+  const [playing, setPlaying] = useState<'beat' | 'mix' | null>(null)
+  const [pos, setPos] = useState(0)
+  useEffect(() => {
+    player.current.onEnd = () => { setPlaying(null); setPos(0) }
+    let raf = 0
+    const tick = () => { if (player.current.playing) setPos(player.current.position()); raf = requestAnimationFrame(tick) }
+    raf = requestAnimationFrame(tick)
+    return () => { cancelAnimationFrame(raf); player.current.stop() }
+  }, [])
+  const toggle = (what: 'beat' | 'mix') => {
+    if (playing) { player.current.stop(); setPlaying(null); if (playing === what) return }
+    player.current.play(beatBuf, what === 'mix' ? vocBuf : null, vocalMix, 0); setPlaying(what)
+  }
+
+  // nagrywanie
+  const rec = useRef<Recorder | null>(null)
+  const [recState, setRecState] = useState<'idle' | 'on' | 'saving'>('idle')
+  const [recT, setRecT] = useState(0)
+  const [level, setLevel] = useState(0)
+  useEffect(() => {
+    if (recState !== 'on') return
+    const t0 = performance.now(); let raf = 0
+    const tick = () => { setRecT((performance.now() - t0) / 1000); setLevel(rec.current?.level() ?? 0); raf = requestAnimationFrame(tick) }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [recState])
+  useEffect(() => () => rec.current?.close(), [])
+
+  const startRec = async () => {
+    try {
+      player.current.stop(); setPlaying(null)
+      rec.current = new Recorder(); await rec.current.open()
+      rec.current.start(beatBuf, mix.beatGain); setRecState('on')
+    } catch { toast('Brak dostępu do mikrofonu. Zezwól w ustawieniach telefonu.', true); rec.current?.close() }
+  }
+  const stopRec = async () => {
+    if (!rec.current) return
+    setRecState('saving')
+    try {
+      const blob = await rec.current.stop()
+      const latency = rec.current.latency
+      rec.current.close()
+      const buf = await loadBuffer(blob)
+      const t = await uploadAsset(blob, 'take', id, { name: `Podejście ${takes.length + 1}`, duration: Math.round(buf.duration * 10) / 10, latency }, 'record')
+      setMainId(t.id); localStorage.setItem(mainKey(id), t.id)
+      toast('Nagranie zapisane')
+    } catch (e) { toast(errText(e), true) } finally { setRecState('idle'); setRecT(0); setLevel(0) }
+  }
+
+  // eksport i master
+  const [busy, setBusy] = useState<'export' | 'master' | null>(null)
+  const [mixedOnce, setMixedOnce] = useState(() => localStorage.getItem(mixKey(id) + '-done') === '1')
+  const exportMix = async () => {
+    setBusy('export')
+    try {
+      const wav = toWav(await renderMix(beatBuf, vocBuf, vocalMix))
+      download(wav, `${project?.title || 'BRD'} - miks.wav`)
+      setMixedOnce(true); localStorage.setItem(mixKey(id) + '-done', '1')
+    } catch (e) { toast(errText(e), true) } finally { setBusy(null) }
+  }
+  const master = async () => {
+    setBusy('master')
+    try {
+      const wav = toWav(await renderMix(beatBuf, vocBuf, vocalMix))
+      await requestMaster(id, wav); toast('Master gotowy')
+      setMixedOnce(true); localStorage.setItem(mixKey(id) + '-done', '1')
+    } catch (e) { toast(errText(e), true) } finally { setBusy(null) }
+  }
+
+  // wybór bitu
+  const [pickOpen, setPickOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const file = useRef<HTMLInputElement>(null)
+  const setBeat = async (a: Asset) => {
+    await updateProject(id, { beat_asset_id: a.id, bpm: (a.meta.bpm as number) ?? null, musical_key: (a.meta.key as string) ?? null })
+    setPickOpen(false)
+  }
+  const onFile = async (f?: File) => {
+    if (!f) return
+    try { const a = await pickAndUploadBeat(f, id); await setBeat(a); toast('Bit dodany') } catch (e) { toast(errText(e), true) }
+  }
+
+  if (project === null) return <div className="screen no-tabs"><TopBar title="Projekt" back /><div className="empty">Nie ma takiego projektu.</div></div>
+
+  const done = [!!beat, takes.length > 0, mixedOnce || masters.length > 0, masters.length > 0]
+  const now = done.findIndex((d) => !d)
+  const stepCls = (i: number) => (done[i] ? 'done' : i === now ? 'now' : '')
+  const progress = playing && beatBuf ? pos / beatBuf.duration : 0
+
+  return (
+    <div className="screen no-tabs">
+      <TopBar title={project?.title ?? ''} back backTo="/" right={<button className="icon-btn" onClick={() => setMenuOpen(true)} aria-label="Więcej"><MoreHorizontal size={20} /></button>} />
+      <div className="steps">
+        {['Bit', 'Nagraj', 'Miks', 'Master'].map((s, i) => <div key={s} className={'step ' + stepCls(i)}><div className="bar" />{s}</div>)}
+      </div>
+
+      {/* 1. BIT */}
+      <section className="card stage">
+        <div className="stage-head">
+          <span className={'stage-num ' + stepCls(0)}>{done[0] ? <Check size={16} /> : 1}</span>
+          <h2>Bit</h2>
+          {beat && <button className="btn sm" onClick={() => setPickOpen(true)}>Zmień</button>}
+        </div>
+        {beat ? (
+          <>
+            <div className="row" style={{ marginBottom: 10 }}>
+              <button className="icon-btn play" onClick={() => toggle('beat')} disabled={!beatBuf} aria-label="Odsłuch bitu">
+                {playing === 'beat' ? <Pause size={20} /> : beatBuf ? <Play size={20} style={{ marginLeft: 2 }} /> : <Loader2 size={18} className="spin" />}
+              </button>
+              <div className="grow"><div className="item-title ellipsis">{beatName(beat)}</div><div className="item-sub">{beatInfo(beat)}</div></div>
+            </div>
+            <Wave data={beatPeaks} progress={playing === 'beat' ? progress : 0} height={48} />
+          </>
+        ) : (
+          <div className="stack">
+            <p className="muted" style={{ margin: 0 }}>Na czym nagrywasz? Wybierz bit, wgraj własny albo wygeneruj nowy.</p>
+            <div className="row">
+              <button className="btn grow" onClick={() => setPickOpen(true)}><Music2 size={18} />Moje bity</button>
+              <button className="btn grow" onClick={() => file.current?.click()}><Upload size={18} />Wgraj</button>
+            </div>
+            <button className="btn primary block" onClick={() => nav(`/generuj?p=${id}`)}><Sparkles size={18} />Wygeneruj z opisu<span className="tag" style={{ background: 'rgba(0,0,0,.22)', color: '#fff' }}>1 coin</span></button>
+          </div>
+        )}
+      </section>
+
+      {/* 2. NAGRAJ */}
+      <section className={'card stage' + (!done[0] ? ' locked' : '')}>
+        <div className="stage-head"><span className={'stage-num ' + stepCls(1)}>{done[1] ? <Check size={16} /> : 2}</span><h2>Nagraj wokal</h2></div>
+        <div className="row small muted" style={{ marginBottom: 8 }}><Headphones size={16} />Załóż słuchawki – bit nie może wpadać do mikrofonu.</div>
+        <div className="rec-wrap">
+          <button className={'rec-btn' + (recState === 'on' ? ' on' : '')} disabled={!done[0] || recState === 'saving'}
+            onClick={recState === 'on' ? stopRec : startRec} aria-label={recState === 'on' ? 'Zatrzymaj' : 'Nagrywaj'}>
+            <span className="core" />
+          </button>
+          <div className="timer">{recState === 'saving' ? 'Zapisuję…' : fmtTime(recT)}</div>
+          <div className="meter"><div style={{ width: `${level * 100}%` }} /></div>
+        </div>
+        {takes.length > 0 && <div className="section-title" style={{ marginTop: 16 }}>Podejścia</div>}
+        {takes.map((t) => (
+          <div key={t.id} className="list-item" style={{ padding: 10 }}>
+            <button className="icon-btn" onClick={() => { setMainId(t.id); localStorage.setItem(mainKey(id), t.id) }} aria-label="Wybierz jako główne">
+              <Star size={18} fill={t.id === mainTake?.id ? '#FFC24D' : 'none'} color={t.id === mainTake?.id ? '#FFC24D' : 'currentColor'} />
+            </button>
+            <div className="grow"><div className="item-title small">{(t.meta.name as string) ?? 'Podejście'}</div><div className="item-sub">{fmtTime(Number(t.duration_s ?? 0))}{t.id === mainTake?.id ? ' · w miksie' : ''}</div></div>
+            <button className="icon-btn" onClick={async () => { if (confirm('Usunąć to podejście?')) await deleteAsset(t) }} aria-label="Usuń"><Trash2 size={18} /></button>
+          </div>
+        ))}
+      </section>
+
+      {/* 3. MIKS */}
+      <section className={'card stage' + (!done[1] ? ' locked' : '')}>
+        <div className="stage-head">
+          <span className={'stage-num ' + stepCls(2)}>{done[2] ? <Check size={16} /> : 3}</span><h2>Miks</h2>
+          <button className="icon-btn play" disabled={!vocBuf} onClick={() => toggle('mix')} aria-label="Odsłuch miksu">{playing === 'mix' ? <Pause size={20} /> : <Play size={20} style={{ marginLeft: 2 }} />}</button>
+        </div>
+        <div className="slider-row"><span className="small muted">Bit</span><input type="range" min={0} max={1.2} step={0.01} value={mix.beatGain} onChange={(e) => setMix({ ...mix, beatGain: +e.target.value })} /><span className="small">{Math.round(mix.beatGain * 100)}</span></div>
+        <div className="slider-row"><span className="small muted">Wokal</span><input type="range" min={0} max={1.6} step={0.01} value={mix.vocalGain} onChange={(e) => setMix({ ...mix, vocalGain: +e.target.value })} /><span className="small">{Math.round(mix.vocalGain * 100)}</span></div>
+        <div className="slider-row"><span className="small muted">Przesunięcie</span><input type="range" min={-0.3} max={0.3} step={0.005} value={mix.vocalOffset} onChange={(e) => setMix({ ...mix, vocalOffset: +e.target.value })} /><span className="small">{Math.round(mix.vocalOffset * 1000)}ms</span></div>
+        <div className="row" style={{ marginTop: 14 }}><div className="grow"><div style={{ fontWeight: 700 }}>Wygładzenie wokalu</div><div className="small muted">Filtr dołu, obecność, kompresja</div></div><Switch on={mix.polish} onChange={(v) => setMix({ ...mix, polish: v })} /></div>
+        <div className="row" style={{ marginTop: 14 }}><div className="grow"><div style={{ fontWeight: 700 }}>BRD TUNE <span className="tag">wkrótce</span></div><div className="small muted">Strojenie wokalu do tonacji bitu</div></div><Switch on={false} onChange={() => {}} disabled /></div>
+        <div className="spacer" />
+        <button className="btn block" disabled={!vocBuf || busy !== null} onClick={exportMix}>{busy === 'export' ? <Loader2 size={18} className="spin" /> : <Download size={18} />}Eksportuj miks (WAV)</button>
+      </section>
+
+      {/* 4. MASTER */}
+      <section className={'card stage' + (!done[1] ? ' locked' : '')}>
+        <div className="stage-head"><span className={'stage-num ' + stepCls(3)}>{done[3] ? <Check size={16} /> : 4}</span><h2>Master</h2></div>
+        <p className="muted small" style={{ marginTop: 0 }}>Wyrównana głośność (-14 LUFS) i brzmienie gotowe do Spotify, YouTube i TikToka.</p>
+        <button className="btn primary block" disabled={!vocBuf || busy !== null} onClick={master}>{busy === 'master' ? <><Loader2 size={18} className="spin" />Robię master…</> : <><Wand2 size={18} />Zrób master</>}</button>
+        {masters.map((m) => (
+          <div key={m.id} className="list-item" style={{ marginTop: 12, padding: 10 }}>
+            <span className="tag ok">Gotowy</span>
+            <div className="grow small">{new Date(m.created_at).toLocaleString('pl-PL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>
+            <button className="icon-btn" onClick={async () => { const u = await assetUrl(m); if (u) { const b = await (await fetch(u)).blob(); download(b, `${project?.title || 'BRD'} - master.wav`) } }} aria-label="Pobierz"><Download size={18} /></button>
+          </div>
+        ))}
+      </section>
+
+      <input ref={file} type="file" accept="audio/*" hidden onChange={(e) => onFile(e.target.files?.[0])} />
+
+      <Sheet open={pickOpen} onClose={() => setPickOpen(false)}>
+        <div className="row" style={{ marginBottom: 12 }}><h2 className="grow" style={{ margin: 0, fontSize: 20 }}>Wybierz bit</h2>
+          <button className="btn sm" onClick={() => file.current?.click()}><Upload size={16} />Wgraj</button></div>
+        {!allBeats?.length && <div className="empty">Brak bitów. Wgraj plik albo wygeneruj nowy.</div>}
+        {allBeats?.map((a) => <BeatRow key={a.id} a={a} onPick={() => setBeat(a)} />)}
+        <div className="spacer" />
+        <button className="btn primary block" onClick={() => nav(`/generuj?p=${id}`)}><Sparkles size={18} />Wygeneruj nowy · 1 BRD Coin</button>
+      </Sheet>
+
+      <Sheet open={menuOpen} onClose={() => setMenuOpen(false)}>
+        <button className="btn block" onClick={async () => { const t = prompt('Nazwa numeru', project?.title); if (t?.trim()) await updateProject(id, { title: t.trim().slice(0, 120) }); setMenuOpen(false) }}><Pencil size={18} />Zmień nazwę</button>
+        <div className="spacer" />
+        <button className="btn block danger" onClick={async () => { if (confirm('Usunąć projekt razem z nagraniami?')) { await deleteProject(id); nav('/', { replace: true }) } }}><Trash2 size={18} />Usuń projekt</button>
+      </Sheet>
+    </div>
+  )
+}

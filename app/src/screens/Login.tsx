@@ -1,0 +1,57 @@
+import { useState } from 'react'
+import { Mail } from 'lucide-react'
+import { signInEmail, signInProvider, startDemo } from '../lib/api'
+import { DEMO } from '../lib/supabase'
+import { errText, useToast } from '../components/ui'
+
+const Apple = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M16.37 12.6c-.02-2.3 1.88-3.4 1.96-3.46-1.07-1.56-2.73-1.78-3.32-1.8-1.41-.14-2.76.83-3.48.83-.72 0-1.82-.81-3-.79-1.54.02-2.97.9-3.76 2.28-1.6 2.78-.41 6.9 1.15 9.16.76 1.1 1.67 2.34 2.86 2.3 1.15-.05 1.58-.74 2.97-.74 1.38 0 1.77.74 2.98.72 1.23-.02 2.01-1.12 2.77-2.23.87-1.28 1.23-2.52 1.25-2.58-.03-.01-2.4-.92-2.38-3.69zM14.1 5.86c.63-.77 1.06-1.83.94-2.89-.91.04-2.02.61-2.67 1.37-.58.68-1.1 1.76-.96 2.8 1.02.08 2.06-.52 2.69-1.28z"/></svg>
+)
+const Google = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.5 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h5.9a5.05 5.05 0 0 1-2.2 3.3v2.75h3.55c2.08-1.92 3.25-4.74 3.25-8.08z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.56-2.75c-.98.66-2.24 1.06-3.72 1.06-2.86 0-5.29-1.93-6.15-4.53H2.18v2.84A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.85 14.12a6.6 6.6 0 0 1 0-4.24V7.04H2.18a11 11 0 0 0 0 9.92l3.67-2.84z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.2 1.64l3.15-3.15A10.96 10.96 0 0 0 12 1 11 11 0 0 0 2.18 7.04l3.67 2.84C6.71 7.31 9.14 5.38 12 5.38z"/></svg>
+)
+
+export default function Login() {
+  const toast = useToast()
+  const [mode, setMode] = useState<'start' | 'email'>('start')
+  const [register, setRegister] = useState(false)
+  const [email, setEmail] = useState('')
+  const [pass, setPass] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true)
+    try { await fn() } catch (e) { toast(errText(e), true) } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="hero">
+      <img src="./logo.svg" className="hero-logo" alt="BRD Studio" />
+      <h1>Nagraj.<br />Zmiksuj.<br /><span className="grad-text">Wydaj.</span></h1>
+      <p className="muted" style={{ margin: 0, fontSize: 17 }}>Studio w telefonie: bit, wokal, miks i master w kilka minut.</p>
+      <div style={{ flex: 1, minHeight: 32 }} />
+
+      {mode === 'start' ? (
+        <div className="stack">
+          <button className="btn white block" disabled={busy} onClick={() => run(() => signInProvider('apple'))}><Apple />Kontynuuj z Apple</button>
+          <button className="btn block" disabled={busy} onClick={() => run(() => signInProvider('google'))}><Google />Kontynuuj z Google</button>
+          <button className="btn ghost block" onClick={() => setMode('email')}><Mail size={18} />Użyj e-maila</button>
+          {DEMO && <button className="btn ghost block small" onClick={() => run(startDemo)}>Wejdź w trybie demo</button>}
+        </div>
+      ) : (
+        <form className="card" onSubmit={(e) => { e.preventDefault(); void run(() => signInEmail(email, pass, register)) }}>
+          <div className="seg">
+            <button type="button" className={!register ? 'on' : ''} onClick={() => setRegister(false)}>Logowanie</button>
+            <button type="button" className={register ? 'on' : ''} onClick={() => setRegister(true)}>Nowe konto</button>
+          </div>
+          <label className="field"><span>E-mail</span><input className="input" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+          <label className="field"><span>Hasło</span><input className="input" type="password" autoComplete={register ? 'new-password' : 'current-password'} minLength={8} required value={pass} onChange={(e) => setPass(e.target.value)} /></label>
+          <div className="spacer" />
+          <button className="btn primary block" disabled={busy}>{register ? 'Załóż konto' : 'Zaloguj się'}</button>
+          <button type="button" className="btn ghost block" onClick={() => setMode('start')}>Wróć</button>
+        </form>
+      )}
+      <p className="dim small center" style={{ marginTop: 18 }}>Kontynuując akceptujesz Regulamin i Politykę prywatności.</p>
+    </div>
+  )
+}

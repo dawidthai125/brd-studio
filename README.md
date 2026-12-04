@@ -22,6 +22,24 @@ Status: wczesny etap budowy. Repo jest publiczne na czas tworzenia aplikacji, wi
 
 Ceny i liczby monet są w tabeli `app_config`, nie w kodzie aplikacji.
 
+## Aplikacja (`app/`)
+
+Vite + React + TypeScript, opakowana w Capacitor (projekty `app/ios` i `app/android`).
+
+```bash
+cd app
+npm install
+npm run dev          # podgląd w przeglądarce
+npm run build && npx cap sync   # przed otwarciem w Xcode / Android Studio
+```
+
+Bez pliku `.env` aplikacja startuje w **trybie demo**: dane tylko na urządzeniu, subskrypcja, monety i generowanie bitu są symulowane. Z `.env` (wzór w `.env.example`) łączy się z bazą.
+
+Ekrany: logowanie (Apple, Google, e-mail) → subskrypcja (3 dni za darmo) → Projekty / Bity / Generuj / Konto. Projekt prowadzi krok po kroku: **Bit → Nagraj → Miks → Master**.
+
+Działa już: projekty, wgrywanie bitów, nagrywanie na bicie z kompensacją opóźnienia, podejścia, miks (głośności, przesunięcie, wygładzenie wokalu), eksport WAV, saldo i historia BRD Coins.
+Jeszcze nie: zakupy w sklepach, generowanie bitu i master na serwerze, BRD TUNE, natywne nagrywanie o niskim opóźnieniu, usuwanie konta.
+
 ## Baza (Supabase)
 
 Migracje: [`supabase/migrations`](supabase/migrations).

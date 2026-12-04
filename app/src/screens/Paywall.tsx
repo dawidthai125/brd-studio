@@ -1,0 +1,48 @@
+import { useState } from 'react'
+import { Mic, SlidersHorizontal, Sparkles, Wand2, Check } from 'lucide-react'
+import { startTrial, signOut } from '../lib/api'
+import { errText, useToast, Wordmark } from '../components/ui'
+
+const features = [
+  { ic: Mic, t: 'Nagrywanie na bicie', d: 'Wokal w słuchawkach, bez opóźnień, z wieloma podejściami.' },
+  { ic: SlidersHorizontal, t: 'Miks i BRD TUNE', d: 'Głośność, oczyszczanie i strojenie wokalu jednym ruchem.' },
+  { ic: Wand2, t: 'Master gotowy do wydania', d: 'Głośność i brzmienie jak w streamingu.' },
+  { ic: Sparkles, t: '10 BRD Coins co miesiąc', d: '1 moneta = 1 bit wygenerowany z Twojego opisu.' },
+]
+
+export default function Paywall() {
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  const go = async () => {
+    setBusy(true)
+    try { await startTrial() } catch (e) { toast(errText(e), true) } finally { setBusy(false) }
+  }
+  return (
+    <div className="hero" style={{ paddingTop: 'calc(var(--top) + 24px)' }}>
+      <Wordmark size={20} />
+      <h1 style={{ fontSize: 32, marginTop: 28 }}>Wszystko, czego<br />potrzebujesz do <span className="grad-text">numeru</span></h1>
+      <div style={{ margin: '8px 0 20px' }}>
+        {features.map(({ ic: Ic, t, d }) => (
+          <div className="feature" key={t}>
+            <div className="ic"><Ic size={20} /></div>
+            <div><div style={{ fontWeight: 700 }}>{t}</div><div className="muted small">{d}</div></div>
+          </div>
+        ))}
+      </div>
+      <div style={{ flex: 1 }} />
+      <div className="price-card">
+        <div className="row"><span className="tag hot">3 dni za darmo</span><span className="grow" /><Check size={18} color="var(--ok)" /></div>
+        <div className="row" style={{ marginTop: 10, alignItems: 'baseline', gap: 6 }}>
+          <span className="price">39,99 zł</span><span className="muted">/ miesiąc po okresie próbnym</span>
+        </div>
+        <div className="muted small" style={{ marginTop: 4 }}>Anulujesz w dowolnym momencie w ustawieniach sklepu. Bez opłat w okresie próbnym.</div>
+      </div>
+      <div className="spacer" />
+      <button className="btn primary block" disabled={busy} onClick={go}>Zacznij 3 dni za darmo</button>
+      <div className="row" style={{ justifyContent: 'center', marginTop: 6 }}>
+        <button className="btn ghost sm">Przywróć zakupy</button>
+        <button className="btn ghost sm" onClick={() => void signOut()}>Wyloguj</button>
+      </div>
+    </div>
+  )
+}

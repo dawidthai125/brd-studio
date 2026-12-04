@@ -1,0 +1,98 @@
+import { useState } from 'react'
+import { Crown, LogOut, Shield, FileText, Trash2, ChevronRight, Plus, Minus } from 'lucide-react'
+import { getSubscription, getBalance, getLedger, getPacks, buyPack, signOut, currentUser, demoFirstPayment, type CoinPack } from '../lib/api'
+import { DEMO } from '../lib/supabase'
+import { DemoBanner, TopBar, useData, useToast, errText } from '../components/ui'
+
+const REASONS: Record<string, string> = {
+  subscription_grant: 'Monety z abonamentu', purchase: 'Zakup pakietu', beat_generation: 'Wygenerowany bit',
+  job_refund: 'Zwrot za nieudany bit', store_refund: 'Zwrot w sklepie', admin: 'Korekta',
+}
+const zl = (v: number) => v.toFixed(2).replace('.', ',') + ' zł'
+
+export default function Account() {
+  const toast = useToast()
+  const [user] = useData(currentUser)
+  const [sub] = useData(getSubscription)
+  const [bal] = useData(getBalance)
+  const [ledger] = useData(getLedger)
+  const [packs] = useData(getPacks)
+  const [busy, setBusy] = useState<string | null>(null)
+
+  const buy = async (p: CoinPack) => {
+    setBusy(p.product_id)
+    try { await buyPack(p); toast(`+${p.coins} BRD Coins`) } catch (e) { toast(errText(e), true) } finally { setBusy(null) }
+  }
+  const daysLeft = sub?.until ? Math.max(0, Math.ceil((new Date(sub.until).getTime() - Date.now()) / 864e5)) : 0
+  const best = packs && packs.length > 1 ? packs.reduce((a, b) => (b.price_pln / b.coins < a.price_pln / a.coins ? b : a)) : null
+
+  return (
+    <div className="screen">
+      <TopBar title="Konto" right={<span />} />
+      <DemoBanner />
+
+      <div className="card" style={{ background: 'var(--grad)', border: 0, color: '#fff' }}>
+        <div className="small" style={{ fontWeight: 700, opacity: 0.85 }}>BRD Coins</div>
+        <div style={{ fontSize: 48, fontWeight: 850, letterSpacing: '-0.03em', lineHeight: 1.1 }}>{bal ?? '–'}</div>
+        <div className="small" style={{ opacity: 0.9 }}>1 moneta = 1 wygenerowany bit · +10 co miesiąc w abonamencie</div>
+      </div>
+
+      <div className="section-title">Dokup monety</div>
+      {!sub?.active && <p className="small muted" style={{ margin: '0 4px 10px' }}>Pakiety są dostępne z aktywną subskrypcją.</p>}
+      <div className="row" style={{ alignItems: 'stretch', paddingTop: 6 }}>
+        {packs?.map((p) => (
+          <button key={p.product_id} className="card grow" style={{ textAlign: 'left', position: 'relative', marginTop: 0 }} disabled={!sub?.active || busy !== null} onClick={() => buy(p)}>
+            {best?.product_id === p.product_id && <span className="tag hot" style={{ position: 'absolute', top: -9, right: 10 }}>Najtaniej</span>}
+            <div className="row" style={{ gap: 8 }}><span className="coin-dot">B</span><span style={{ fontSize: 26, fontWeight: 850 }}>{p.coins}</span></div>
+            <div style={{ fontWeight: 700, marginTop: 8 }}>{zl(p.price_pln)}</div>
+            <div className="small muted">{zl(p.price_pln / p.coins)} za bit</div>
+          </button>
+        ))}
+      </div>
+
+      <div className="section-title">Subskrypcja</div>
+      <div className="list-item">
+        <div className="thumb grad"><Crown size={24} color="#fff" /></div>
+        <div className="grow">
+          <div className="item-title">BRD Studio</div>
+          <div className="item-sub">
+            {sub?.status === 'trial' && `Okres próbny · zostało ${daysLeft} dni, potem 39,99 zł/mies.`}
+            {sub?.status === 'active' && `Aktywna · odnowienie za ${daysLeft} dni`}
+            {(sub?.status === 'none' || sub?.status === 'expired') && 'Nieaktywna'}
+          </div>
+        </div>
+        <span className={'tag ' + (sub?.active ? 'ok' : 'warn')}>{sub?.active ? 'Aktywna' : 'Brak'}</span>
+      </div>
+      {DEMO && sub?.status === 'trial' && (
+        <button className="btn block sm" style={{ marginTop: 10 }} onClick={() => demoFirstPayment().then(() => toast('Demo: pierwsza płatność, +10 BRD Coins'))}>Demo: zasymuluj koniec okresu próbnego</button>
+      )}
+
+      {!!ledger?.length && <>
+        <div className="section-title">Historia monet</div>
+        <div className="card" style={{ padding: '4px 16px' }}>
+          {ledger.map((l) => (
+            <div key={l.id} className="row" style={{ padding: '12px 0', borderBottom: '1px solid var(--line)' }}>
+              <span className="icon-btn" style={{ width: 34, height: 34, borderRadius: 10, color: l.delta > 0 ? 'var(--ok)' : 'var(--muted)' }}>{l.delta > 0 ? <Plus size={16} /> : <Minus size={16} />}</span>
+              <div className="grow"><div className="small" style={{ fontWeight: 600 }}>{REASONS[l.reason] ?? l.reason}</div>
+                <div className="small dim">{new Date(l.created_at).toLocaleString('pl-PL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div></div>
+              <span style={{ fontWeight: 800, color: l.delta > 0 ? 'var(--ok)' : 'var(--text)' }}>{l.delta > 0 ? '+' : ''}{l.delta}</span>
+            </div>
+          ))}
+        </div>
+      </>}
+
+      <div className="section-title">Ustawienia</div>
+      <div className="card" style={{ padding: 0 }}>
+        {[
+          { ic: FileText, t: 'Regulamin' },
+          { ic: Shield, t: 'Prywatność i dane' },
+        ].map(({ ic: Ic, t }) => (
+          <div key={t} className="row" style={{ padding: 16, borderBottom: '1px solid var(--line)' }}><Ic size={20} color="var(--muted)" /><span className="grow">{t}</span><ChevronRight size={18} color="var(--dim)" /></div>
+        ))}
+        <button className="row" style={{ padding: 16, width: '100%' }} onClick={() => void signOut()}><LogOut size={20} color="var(--muted)" /><span className="grow" style={{ textAlign: 'left' }}>Wyloguj</span></button>
+      </div>
+      <button className="btn ghost danger block" style={{ marginTop: 10 }} onClick={() => toast('Usuwanie konta podłączymy razem z serwerem (wymóg Apple).')}><Trash2 size={18} />Usuń konto</button>
+      <p className="center small dim">{user?.email ?? ''} · wersja 0.1</p>
+    </div>
+  )
+}
