@@ -1,5 +1,5 @@
 // Silnik audio w przeglądarce/WebView: odtwarzanie, nagrywanie z bitem, miks i eksport WAV.
-// Natywne nagrywanie o niskim opóźnieniu dojdzie w etapie 2 (wtyczki Capacitor).
+// Nagrywanie: AudioWorklet (WAV bez strat), synchronizacja z bitem co do próbki, kalibracja opóźnienia.
 
 let ctx: AudioContext | null = null
 export function audioCtx(): AudioContext {
@@ -85,60 +85,162 @@ export class Player {
   }
 }
 
-// Nagrywanie: bit w słuchawkach + mikrofon. Zwraca nagranie i szacowane opóźnienie do kompensacji.
-export class Recorder {
-  private stream: MediaStream | null = null
-  private rec: MediaRecorder | null = null
-  private chunks: Blob[] = []
-  private beatNode: AudioBufferSourceNode | null = null
-  private analyser: AnalyserNode | null = null
-  latency = 0
+// Nagrywanie: bit w słuchawkach + mikrofon. Rdzeń to AudioWorklet: surowe próbki (WAV bez strat)
+// liczone od tej samej ramki zegara audio, w której startuje bit – synchronizacja co do próbki.
+// Pozostaje opóźnienie sprzętu (wyjście + wejście): z kalibracji albo z oszacowania przeglądarki.
+const WORKLET = `class BrdRec extends AudioWorkletProcessor {
+  constructor() { super(); this.on = false; this.buf = new Float32Array(4096); this.n = 0; this.at = 0
+    this.port.onmessage = (e) => { if (e.data === 'flush') this.flush(); else this.on = e.data } }
+  flush() { if (this.n) this.port.postMessage({ at: this.at, d: this.buf.slice(0, this.n) }); this.n = 0 }
+  process(inputs) {
+    const ch = inputs[0] && inputs[0][0]
+    if (this.on && ch) {
+      if (!this.n) this.at = currentFrame
+      if (this.n + ch.length > this.buf.length) { this.flush(); this.at = currentFrame }
+      this.buf.set(ch, this.n); this.n += ch.length
+    }
+    return true
+  }
+}
+registerProcessor('brd-rec', BrdRec)`
+let workletReady: Promise<void> | null = null
+function loadWorklet(c: AudioContext) {
+  workletReady ??= c.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })))
+  return workletReady
+}
+
+const CAL_KEY = 'brd-latency-cal'
+export const calibratedLatency = (): number | null => { const v = Number(localStorage.getItem(CAL_KEY)); return v > 0 ? v : null }
+
+class Capture {
+  stream: MediaStream | null = null
+  private node: AudioWorkletNode | null = null
+  private chunks: { at: number; d: Float32Array }[] = []
+  analyser: AnalyserNode | null = null
 
   async open() {
+    // iOS (Safari 16.4+/WKWebView): sesja nagrywania z odtwarzaniem, żeby dźwięk nie szedł do słuchawki rozmów
+    const nav = navigator as Navigator & { audioSession?: { type: string } }
+    if (nav.audioSession) nav.audioSession.type = 'play-and-record'
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
     })
     const c = audioCtx()
+    await loadWorklet(c)
     const src = c.createMediaStreamSource(this.stream)
     this.analyser = c.createAnalyser(); this.analyser.fftSize = 1024
-    src.connect(this.analyser)
+    this.node = new AudioWorkletNode(c, 'brd-rec', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' })
+    this.node.port.onmessage = (e) => this.chunks.push(e.data)
+    const mute = c.createGain(); mute.gain.value = 0
+    src.connect(this.analyser); src.connect(this.node).connect(mute).connect(c.destination)
   }
+  start() { this.chunks = []; this.node?.port.postMessage(true) }
+  // Zwraca próbki od ramki `from` (zegar AudioContext) do końca nagrania.
+  async stop(from: number): Promise<Float32Array> {
+    this.node?.port.postMessage(false); this.node?.port.postMessage('flush')
+    await new Promise((r) => setTimeout(r, 120))
+    const end = this.chunks.reduce((m, ch) => Math.max(m, ch.at + ch.d.length), from)
+    const out = new Float32Array(Math.max(0, end - from))
+    for (const ch of this.chunks) {
+      const off = ch.at - from
+      if (off + ch.d.length <= 0) continue
+      if (off >= 0) out.set(ch.d, off); else out.set(ch.d.subarray(-off), 0)
+    }
+    return out
+  }
+  inputLatency(): number {
+    const s = this.stream?.getAudioTracks()[0]?.getSettings() as MediaTrackSettings & { latency?: number } | undefined
+    return s?.latency ?? 0.01
+  }
+  close() { this.stream?.getTracks().forEach((t) => t.stop()); this.stream = null; this.node?.disconnect(); this.node = null; this.analyser = null }
+}
+
+const outLatency = (c: AudioContext) => (c.baseLatency || 0) + ((c as AudioContext & { outputLatency?: number }).outputLatency || 0)
+
+export class Recorder {
+  private cap = new Capture()
+  private beatNode: AudioBufferSourceNode | null = null
+  private t0Frame = 0
+  latency = 0
+
+  async open() { await this.cap.open() }
 
   level(): number {
-    if (!this.analyser) return 0
-    const d = new Float32Array(this.analyser.fftSize)
-    this.analyser.getFloatTimeDomainData(d)
+    if (!this.cap.analyser) return 0
+    const d = new Float32Array(this.cap.analyser.fftSize)
+    this.cap.analyser.getFloatTimeDomainData(d)
     let s = 0; for (const v of d) s += v * v
     return Math.min(1, Math.sqrt(s / d.length) * 4)
   }
 
   start(beat: AudioBuffer | null, beatGain: number) {
-    if (!this.stream) throw new Error('Mikrofon nie jest otwarty')
+    if (!this.cap.stream) throw new Error('Mikrofon nie jest otwarty')
     const c = audioCtx()
-    this.chunks = []
-    const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find((m) => MediaRecorder.isTypeSupported(m)) ?? ''
-    this.rec = new MediaRecorder(this.stream, mime ? { mimeType: mime } : undefined)
-    this.rec.ondataavailable = (e) => e.data.size && this.chunks.push(e.data)
-    this.latency = (c.baseLatency || 0) + ((c as AudioContext & { outputLatency?: number }).outputLatency || 0)
-    this.rec.start()
+    const t0 = c.currentTime + 0.15
+    this.t0Frame = Math.round(t0 * c.sampleRate)
+    this.latency = calibratedLatency() ?? outLatency(c) + this.cap.inputLatency()
+    this.cap.start()
     if (beat) {
       const s = c.createBufferSource(); s.buffer = beat
       const g = c.createGain(); g.gain.value = beatGain
-      s.connect(g).connect(c.destination); s.start(); this.beatNode = s
+      s.connect(g).connect(c.destination); s.start(t0); this.beatNode = s
     }
   }
 
-  stop(): Promise<Blob> {
-    return new Promise((res) => {
-      try { this.beatNode?.stop() } catch { /* koniec bitu */ }
-      if (!this.rec) return res(new Blob())
-      this.rec.onstop = () => res(new Blob(this.chunks, { type: this.rec?.mimeType || 'audio/webm' }))
-      this.rec.stop()
-    })
+  async stop(): Promise<Blob> {
+    try { this.beatNode?.stop() } catch { /* koniec bitu */ }
+    const pcm = await this.cap.stop(this.t0Frame)
+    const c = audioCtx()
+    const buf = new AudioBuffer({ numberOfChannels: 1, length: Math.max(1, pcm.length), sampleRate: c.sampleRate })
+    buf.copyToChannel(pcm as Float32Array<ArrayBuffer>, 0)
+    return toWav(buf)
   }
 
-  close() { this.stream?.getTracks().forEach((t) => t.stop()); this.stream = null; this.analyser = null }
+  close() { this.cap.close() }
 }
+
+// Kalibracja: kliknięcia z głośnika → mikrofon. Mierzy pełne opóźnienie (wyjście + wejście).
+export function measureDelay(rec: Float32Array, sr: number, clicks: number[]): number | null {
+  const found: number[] = []
+  let noise = 0; const pre = Math.min(rec.length, Math.round(clicks[0] * sr))
+  for (let i = 0; i < pre; i++) noise = Math.max(noise, Math.abs(rec[i]))
+  for (const t of clicks) {
+    const a = Math.round(t * sr), b = Math.min(rec.length, a + Math.round(0.5 * sr))
+    let peak = 0; for (let i = a; i < b; i++) peak = Math.max(peak, Math.abs(rec[i]))
+    if (peak < Math.max(0.01, noise * 4)) continue
+    const thr = Math.max(noise * 3, peak * 0.3)
+    for (let i = a; i < b; i++) if (Math.abs(rec[i]) >= thr) { found.push((i - a) / sr); break }
+  }
+  if (found.length < 4) return null
+  found.sort((x, y) => x - y)
+  const med = found[found.length >> 1]
+  const close = found.filter((v) => Math.abs(v - med) < 0.004)
+  if (close.length < Math.ceil(found.length * 0.6)) return null
+  return close.reduce((x, y) => x + y, 0) / close.length
+}
+
+export async function calibrateLatency(): Promise<number> {
+  const cap = new Capture()
+  try {
+    await cap.open()
+    const c = audioCtx(), sr = c.sampleRate
+    const t0 = c.currentTime + 0.3, from = Math.round(t0 * sr)
+    const clicks = Array.from({ length: 8 }, (_, i) => 0.6 + i * 0.35)
+    cap.start()
+    for (const t of clicks) {
+      const o = c.createOscillator(); o.frequency.value = 2000
+      const g = c.createGain(); g.gain.setValueAtTime(0, t0 + t); g.gain.linearRampToValueAtTime(0.9, t0 + t + 0.0005); g.gain.exponentialRampToValueAtTime(0.001, t0 + t + 0.02)
+      o.connect(g).connect(c.destination); o.start(t0 + t); o.stop(t0 + t + 0.03)
+    }
+    await new Promise((r) => setTimeout(r, (0.3 + clicks[clicks.length - 1] + 0.7) * 1000))
+    const rec = await cap.stop(from)
+    const d = measureDelay(rec, sr, clicks)
+    if (d === null || d < 0.002 || d > 0.6) throw new Error('Nie usłyszałem kliknięć. Zdejmij słuchawki, podgłośnij i spróbuj w ciszy.')
+    localStorage.setItem(CAL_KEY, String(d))
+    return d
+  } finally { cap.close() }
+}
+export function clearCalibration() { localStorage.removeItem(CAL_KEY) }
 
 export async function renderMix(beat: AudioBuffer | null, vocal: AudioBuffer | null, mix: MixSettings): Promise<AudioBuffer> {
   const sr = 48000

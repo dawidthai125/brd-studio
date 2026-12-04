@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Download, Wand2, Loader2, MoreHorizontal, Pencil, Music2 } from 'lucide-react'
 import { getProject, updateProject, deleteProject, listAssets, uploadAsset, deleteAsset, assetUrl, type Asset } from '../lib/api'
-import { Player, Recorder, loadBuffer, peaks, renderMix, toWav, fmtTime, defaultMix, type MixSettings } from '../lib/audio'
+import { Player, Recorder, calibrateLatency, calibratedLatency, clearCalibration, loadBuffer, peaks, renderMix, toWav, fmtTime, defaultMix, type MixSettings } from '../lib/audio'
 import { master as runMaster } from '../lib/master'
 import { brdTune, estimateKey, keyId, keyName, parseKey, NOTES, type Key } from '../lib/tune'
 import { Sheet, Switch, TopBar, Wave, useData, useToast, errText } from '../components/ui'
@@ -117,6 +117,15 @@ export default function Studio() {
     } catch (e) { toast(errText(e), true) } finally { setRecState('idle'); setRecT(0); setLevel(0) }
   }
 
+  // kalibracja opóźnienia (głośnik → mikrofon)
+  const [calOpen, setCalOpen] = useState(false)
+  const [cal, setCal] = useState<number | null>(calibratedLatency)
+  const [calBusy, setCalBusy] = useState(false)
+  const runCal = async () => {
+    setCalBusy(true)
+    try { const d = await calibrateLatency(); setCal(d); toast(`Opóźnienie: ${Math.round(d * 1000)} ms – zapisane`) } catch (e) { toast(errText(e), true) } finally { setCalBusy(false) }
+  }
+
   // eksport i master
   const [busy, setBusy] = useState<'export' | 'master' | null>(null)
   const [mixedOnce, setMixedOnce] = useState(() => localStorage.getItem(mixKey(id) + '-done') === '1')
@@ -201,7 +210,8 @@ export default function Studio() {
       {/* 2. NAGRAJ */}
       <section className={'card stage' + (!done[0] ? ' locked' : '')}>
         <div className="stage-head"><span className={'stage-num ' + stepCls(1)}>{done[1] ? <Check size={16} /> : 2}</span><h2>Nagraj wokal</h2></div>
-        <div className="row small muted" style={{ marginBottom: 8 }}><Headphones size={16} />Załóż słuchawki – bit nie może wpadać do mikrofonu.</div>
+        <div className="row small muted" style={{ marginBottom: 8 }}><Headphones size={16} /><span className="grow">Załóż słuchawki – bit nie może wpadać do mikrofonu.</span>
+          <button className="small grad-text" style={{ fontWeight: 700, whiteSpace: 'nowrap' }} onClick={() => setCalOpen(true)}>{cal ? `${Math.round(cal * 1000)} ms` : 'Kalibruj'}</button></div>
         <div className="rec-wrap">
           <button className={'rec-btn' + (recState === 'on' ? ' on' : '')} disabled={!done[0] || recState === 'saving'}
             onClick={recState === 'on' ? stopRec : startRec} aria-label={recState === 'on' ? 'Zatrzymaj' : 'Nagrywaj'}>
@@ -283,6 +293,16 @@ export default function Studio() {
         {allBeats?.map((a) => <BeatRow key={a.id} a={a} onPick={() => setBeat(a)} />)}
         <div className="spacer" />
         <button className="btn primary block" onClick={() => nav(`/generuj?p=${id}`)}><Sparkles size={18} />Wygeneruj nowy · 1 BRD Coin</button>
+      </Sheet>
+
+      <Sheet open={calOpen} onClose={() => setCalOpen(false)}>
+        <h2 style={{ margin: '0 0 8px', fontSize: 20 }}>Kalibracja opóźnienia</h2>
+        <p className="muted small" style={{ marginTop: 0 }}>Telefon zmierzy, ile trwa droga dźwięku z głośnika do mikrofonu, i wyrówna nagrania z bitem.
+          Zdejmij słuchawki, podgłośnij, połóż telefon na stole i bądź cicho przez 4 sekundy.</p>
+        {cal && <p className="small">Zapisane: <b>{Math.round(cal * 1000)} ms</b></p>}
+        <button className="btn primary block" disabled={calBusy} onClick={runCal}>{calBusy ? <><Loader2 size={18} className="spin" />Słucham kliknięć…</> : 'Zmierz'}</button>
+        {cal && <button className="btn ghost block" onClick={() => { clearCalibration(); setCal(null) }}>Wróć do automatycznego</button>}
+        <p className="small dim" style={{ marginBottom: 0 }}>Słuchawki Bluetooth mają duże, zmienne opóźnienie – do nagrywania lepsze są przewodowe. Przesunięcie możesz też poprawić suwakiem w miksie.</p>
       </Sheet>
 
       <Sheet open={menuOpen} onClose={() => setMenuOpen(false)}>
