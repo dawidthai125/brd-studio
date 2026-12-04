@@ -4,6 +4,7 @@ import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Downloa
 import { getProject, updateProject, deleteProject, listAssets, listCatalog, setProjectBeat, uploadAsset, deleteAsset, assetUrl, BEAT_GEN, type Asset } from '../lib/api'
 import { Player, Recorder, removeBleedOn, setRemoveBleed, calibrateLatency, calibratedLatency, clearCalibration, loadBuffer, peaks, renderMix, toWav, fmtTime, defaultMix, type MixSettings } from '../lib/audio'
 import { master as runMaster } from '../lib/master'
+import { saveFile } from '../lib/save'
 import { brdTune, estimateKey, keyId, keyName, parseKey, NOTES, type Key } from '../lib/tune'
 import { Sheet, Switch, TopBar, Wave, useData, useToast, errText } from '../components/ui'
 import { BeatRow, beatName, beatInfo, pickAndUploadBeat } from './Beats'
@@ -11,9 +12,11 @@ import { BeatRow, beatName, beatInfo, pickAndUploadBeat } from './Beats'
 const mixKey = (id: string) => `brd-mix-${id}`
 const mainKey = (id: string) => `brd-main-take-${id}`
 
-function download(blob: Blob, name: string) {
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+async function download(blob: Blob, name: string, toast: (t: string, err?: boolean) => void) {
+  try {
+    const r = await saveFile(blob, name)
+    if (r === 'downloaded') toast('Plik zapisany w Pobranych')
+  } catch (e) { toast(`Nie udało się zapisać pliku: ${errText(e)}`, true) }
 }
 
 export default function Studio() {
@@ -135,7 +138,7 @@ export default function Studio() {
     setBusy('export')
     try {
       const wav = toWav(await renderMix(beatBuf, vocal, vocalMix))
-      download(wav, `${project?.title || 'BRD'} - miks.wav`)
+      await download(wav, `${project?.title || 'BRD'} - miks.wav`, toast)
       setMixedOnce(true); localStorage.setItem(mixKey(id) + '-done', '1')
     } catch (e) { toast(errText(e), true) } finally { setBusy(null) }
   }
@@ -284,7 +287,7 @@ export default function Studio() {
             <MasterPlay a={m} />
             <div className="grow small"><div style={{ fontWeight: 700 }}>{m.meta.lufs != null ? `${m.meta.lufs} LUFS · szczyt ${m.meta.true_peak} dB` : 'Master'}</div>
               <div className="dim">{new Date(m.created_at).toLocaleString('pl-PL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div></div>
-            <button className="icon-btn" onClick={async () => { const u = await assetUrl(m); if (u) { const b = await (await fetch(u)).blob(); download(b, `${project?.title || 'BRD'} - master.wav`) } }} aria-label="Pobierz"><Download size={18} /></button>
+            <button className="icon-btn" onClick={async () => { const u = await assetUrl(m); if (u) { const b = await (await fetch(u)).blob(); await download(b, `${project?.title || 'BRD'} - master.wav`, toast) } }} aria-label="Pobierz"><Download size={18} /></button>
           </div>
         ))}
       </section>
