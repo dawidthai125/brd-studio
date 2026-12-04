@@ -19,3 +19,5 @@ android/app/build/
 .DS_Store
 *.wav
 *.mp3
+*.tsbuildinfo
+__pycache__/

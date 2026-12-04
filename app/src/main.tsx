@@ -2,7 +2,8 @@ import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import './styles.css'
-import { currentUser, getSubscription, onAuth, onChange, type Subscription } from './lib/api'
+import { changed, currentUser, getSubscription, onAuth, onChange, type Subscription } from './lib/api'
+import { initStore } from './lib/store'
 import { TabBar, ToastProvider, LogoIcon } from './components/ui'
 import Login from './screens/Login'
 import Paywall from './screens/Paywall'
@@ -20,6 +21,7 @@ function App() {
     const check = async () => {
       const u = await currentUser()
       if (!u) return setGate({ state: 'out' })
+      initStore(changed)
       setGate({ state: 'in', sub: await getSubscription() })
     }
     void check()

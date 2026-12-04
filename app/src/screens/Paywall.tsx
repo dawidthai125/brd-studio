@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Mic, SlidersHorizontal, Sparkles, Wand2, Check } from 'lucide-react'
-import { startTrial, signOut } from '../lib/api'
+import { startTrial, signOut, restorePurchases } from '../lib/api'
+import { PurchaseCancelled } from '../lib/store'
 import { errText, useToast, Wordmark } from '../components/ui'
 
 const features = [
@@ -12,10 +13,15 @@ const features = [
 
 export default function Paywall() {
   const toast = useToast()
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<'buy' | 'restore' | null>(null)
   const go = async () => {
-    setBusy(true)
-    try { await startTrial() } catch (e) { toast(errText(e), true) } finally { setBusy(false) }
+    setBusy('buy')
+    try { await startTrial() } catch (e) { if (!(e instanceof PurchaseCancelled)) toast(errText(e), true) } finally { setBusy(null) }
+  }
+  const doRestore = async () => {
+    setBusy('restore')
+    try { const n = await restorePurchases(); toast(n ? 'Zakupy przywrócone' : 'Nie znaleziono zakupów na tym koncie sklepu', !n) }
+    catch (e) { toast(errText(e), true) } finally { setBusy(null) }
   }
   return (
     <div className="hero" style={{ paddingTop: 'calc(var(--top) + 24px)' }}>
@@ -38,9 +44,9 @@ export default function Paywall() {
         <div className="muted small" style={{ marginTop: 4 }}>Anulujesz w dowolnym momencie w ustawieniach sklepu. Bez opłat w okresie próbnym.</div>
       </div>
       <div className="spacer" />
-      <button className="btn primary block" disabled={busy} onClick={go}>Zacznij 3 dni za darmo</button>
+      <button className="btn primary block" disabled={busy !== null} onClick={go}>{busy === 'buy' ? 'Łączę ze sklepem…' : 'Zacznij 3 dni za darmo'}</button>
       <div className="row" style={{ justifyContent: 'center', marginTop: 6 }}>
-        <button className="btn ghost sm">Przywróć zakupy</button>
+        <button className="btn ghost sm" disabled={busy !== null} onClick={doRestore}>{busy === 'restore' ? 'Sprawdzam…' : 'Przywróć zakupy'}</button>
         <button className="btn ghost sm" onClick={() => void signOut()}>Wyloguj</button>
       </div>
     </div>

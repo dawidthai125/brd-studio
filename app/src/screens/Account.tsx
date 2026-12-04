@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Crown, LogOut, Shield, FileText, Trash2, ChevronRight, Plus, Minus } from 'lucide-react'
-import { getSubscription, getBalance, getLedger, getPacks, buyPack, signOut, currentUser, demoFirstPayment, deleteAccount, type CoinPack } from '../lib/api'
+import { getSubscription, getBalance, getLedger, getPacks, buyPack, signOut, currentUser, demoFirstPayment, deleteAccount, restorePurchases, type CoinPack } from '../lib/api'
 import { DEMO } from '../lib/supabase'
+import { manageSubscription, NATIVE, PurchaseCancelled } from '../lib/store'
 import { DemoBanner, Sheet, TopBar, useData, useToast, errText } from '../components/ui'
 
 const REASONS: Record<string, string> = {
@@ -27,7 +28,11 @@ export default function Account() {
 
   const buy = async (p: CoinPack) => {
     setBusy(p.product_id)
-    try { await buyPack(p); toast(`+${p.coins} BRD Coins`) } catch (e) { toast(errText(e), true) } finally { setBusy(null) }
+    try { await buyPack(p); toast(`+${p.coins} BRD Coins`) } catch (e) { if (!(e instanceof PurchaseCancelled)) toast(errText(e), true) } finally { setBusy(null) }
+  }
+  const doRestore = async () => {
+    setBusy('restore')
+    try { const n = await restorePurchases(); toast(n ? 'Zakupy przywrócone' : 'Nie znaleziono zakupów', !n) } catch (e) { toast(errText(e), true) } finally { setBusy(null) }
   }
   const daysLeft = sub?.until ? Math.max(0, Math.ceil((new Date(sub.until).getTime() - Date.now()) / 864e5)) : 0
   const best = packs && packs.length > 1 ? packs.reduce((a, b) => (b.price_pln / b.coins < a.price_pln / a.coins ? b : a)) : null
@@ -69,6 +74,12 @@ export default function Account() {
         </div>
         <span className={'tag ' + (sub?.active ? 'ok' : 'warn')}>{sub?.active ? 'Aktywna' : 'Brak'}</span>
       </div>
+      {NATIVE && !DEMO && (
+        <div className="row" style={{ marginTop: 10, gap: 8 }}>
+          {sub?.active && <button className="btn sm grow" onClick={() => void manageSubscription()}>Zarządzaj subskrypcją</button>}
+          <button className="btn ghost sm grow" disabled={busy !== null} onClick={doRestore}>{busy === 'restore' ? 'Sprawdzam…' : 'Przywróć zakupy'}</button>
+        </div>
+      )}
       {DEMO && sub?.status === 'trial' && (
         <button className="btn block sm" style={{ marginTop: 10 }} onClick={() => demoFirstPayment().then(() => toast('Demo: pierwsza płatność, +10 BRD Coins'))}>Demo: zasymuluj koniec okresu próbnego</button>
       )}

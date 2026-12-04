@@ -1,6 +1,7 @@
 // Jedno API dla ekranów. Na żywo: Supabase (RLS). Demo: localStorage + pliki w pamięci.
 import { supabase, DEMO } from './supabase'
 import { synthDemoBeat } from './audio'
+import { purchase, restore, IOS, SUB_ID } from './store'
 
 export type AssetKind = 'beat' | 'take' | 'mix' | 'master'
 export interface Project { id: string; title: string; bpm: number | null; musical_key: string | null; beat_asset_id: string | null; updated_at: string }
@@ -29,7 +30,7 @@ function demoCoins(s: DemoState, delta: number, reason: string) {
 
 const listeners = new Set<() => void>()
 export function onChange(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn) } }
-function changed() { listeners.forEach((f) => f()) }
+export function changed() { listeners.forEach((f) => f()) }
 
 // ---------- konto ----------
 export async function currentUser(): Promise<{ id: string; email: string | null } | null> {
@@ -75,7 +76,7 @@ export async function getSubscription(): Promise<Subscription> {
   return { active, status: r.status === 'trial' ? 'trial' : active ? 'active' : 'expired', until }
 }
 export async function startTrial() {
-  if (!DEMO) throw new NotReadyError('Zakup przez App Store / Google Play podłączymy w etapie płatności.')
+  if (!DEMO) { await purchase(SUB_ID); changed(); return }
   const s = load(); s.sub = { active: true, status: 'trial', until: new Date(Date.now() + 3 * 864e5).toISOString() }; save(s); changed()
 }
 export async function demoFirstPayment() {
@@ -95,11 +96,15 @@ export async function getLedger(): Promise<LedgerRow[]> {
 export async function getPacks(): Promise<CoinPack[]> {
   const fallback = [{ product_id: 'brd_coins_10', coins: 10, price_pln: 14.99 }, { product_id: 'brd_coins_50', coins: 50, price_pln: 39.99 }]
   if (DEMO) return fallback
-  const { data } = await supabase!.from('coin_products').select('product_id, coins, price_pln, platform').eq('platform', 'ios').order('coins')
+  const { data } = await supabase!.from('coin_products').select('product_id, coins, price_pln, platform').eq('platform', IOS ? 'ios' : 'android').order('coins')
   return data?.length ? data.map((d) => ({ product_id: d.product_id, coins: d.coins, price_pln: Number(d.price_pln) })) : fallback
 }
+export async function restorePurchases(): Promise<number> {
+  if (DEMO) return 0
+  const n = await restore(); changed(); return n
+}
 export async function buyPack(p: CoinPack) {
-  if (!DEMO) throw new NotReadyError('Zakup monet w sklepie podłączymy w etapie płatności.')
+  if (!DEMO) { await purchase(p.product_id); changed(); return }
   const s = load(); if (!s.sub.active) throw new Error('Pakiety są dla osób z aktywną subskrypcją')
   demoCoins(s, p.coins, 'purchase'); save(s); changed()
 }
