@@ -1,3 +1,4 @@
+import { removeBleed } from './bleed'
 // Silnik audio w przeglądarce/WebView: odtwarzanie, nagrywanie z bitem, miks i eksport WAV.
 // Nagrywanie: AudioWorklet (WAV bez strat), synchronizacja z bitem co do próbki, kalibracja opóźnienia.
 
@@ -110,6 +111,10 @@ function loadWorklet(c: AudioContext) {
 }
 
 const CAL_KEY = 'brd-latency-cal'
+const BLEED_KEY = 'brd-remove-bleed'
+// Usuwanie bitu z mikrofonu po nagraniu (domyślnie włączone; w słuchawkach i tak nic nie zmienia).
+export const removeBleedOn = () => localStorage.getItem(BLEED_KEY) !== 'off'
+export const setRemoveBleed = (on: boolean) => localStorage.setItem(BLEED_KEY, on ? 'on' : 'off')
 export const calibratedLatency = (): number | null => { const v = Number(localStorage.getItem(CAL_KEY)); return v > 0 ? v : null }
 
 class Capture {
@@ -161,7 +166,9 @@ export class Recorder {
   private cap = new Capture()
   private beatNode: AudioBufferSourceNode | null = null
   private t0Frame = 0
+  private beatRef: Float32Array | null = null
   latency = 0
+  bleedDb = 0 // o ile dB stłumiono bit, który przeniknął z głośnika do mikrofonu (0 = nie było potrzeby)
 
   async open() { await this.cap.open() }
 
@@ -184,13 +191,23 @@ export class Recorder {
       const s = c.createBufferSource(); s.buffer = beat
       const g = c.createGain(); g.gain.value = beatGain
       s.connect(g).connect(c.destination); s.start(t0); this.beatNode = s
-    }
+      // odniesienie do usuwania przecieku: bit w mono z tą samą głośnością
+      const ref = new Float32Array(beat.length)
+      for (let ch = 0; ch < beat.numberOfChannels; ch++) { const d = beat.getChannelData(ch); for (let i = 0; i < d.length; i++) ref[i] += (d[i] * beatGain) / beat.numberOfChannels }
+      this.beatRef = beat.sampleRate === c.sampleRate ? ref : null
+    } else this.beatRef = null
   }
 
   async stop(): Promise<Blob> {
     try { this.beatNode?.stop() } catch { /* koniec bitu */ }
-    const pcm = await this.cap.stop(this.t0Frame)
+    let pcm = await this.cap.stop(this.t0Frame)
     const c = audioCtx()
+    this.bleedDb = 0
+    if (removeBleedOn() && this.beatRef && pcm.length > c.sampleRate) {
+      await new Promise((r) => setTimeout(r, 30)) // pozwól odświeżyć ekran („Czyszczę…”)
+      const r = removeBleed(pcm, this.beatRef, c.sampleRate)
+      if (r.applied) { pcm = r.out; this.bleedDb = Math.round(r.removedDb) }
+    }
     const buf = new AudioBuffer({ numberOfChannels: 1, length: Math.max(1, pcm.length), sampleRate: c.sampleRate })
     buf.copyToChannel(pcm as Float32Array<ArrayBuffer>, 0)
     return toWav(buf)

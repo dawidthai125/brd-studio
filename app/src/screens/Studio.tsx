@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Download, Wand2, Loader2, MoreHorizontal, Pencil, Music2, Disc3 } from 'lucide-react'
 import { getProject, updateProject, deleteProject, listAssets, listCatalog, setProjectBeat, uploadAsset, deleteAsset, assetUrl, BEAT_GEN, type Asset } from '../lib/api'
-import { Player, Recorder, calibrateLatency, calibratedLatency, clearCalibration, loadBuffer, peaks, renderMix, toWav, fmtTime, defaultMix, type MixSettings } from '../lib/audio'
+import { Player, Recorder, removeBleedOn, setRemoveBleed, calibrateLatency, calibratedLatency, clearCalibration, loadBuffer, peaks, renderMix, toWav, fmtTime, defaultMix, type MixSettings } from '../lib/audio'
 import { master as runMaster } from '../lib/master'
 import { brdTune, estimateKey, keyId, keyName, parseKey, NOTES, type Key } from '../lib/tune'
 import { Sheet, Switch, TopBar, Wave, useData, useToast, errText } from '../components/ui'
@@ -86,6 +86,7 @@ export default function Studio() {
   // nagrywanie
   const rec = useRef<Recorder | null>(null)
   const [recState, setRecState] = useState<'idle' | 'on' | 'saving'>('idle')
+  const [bleedOn, setBleedOn] = useState(removeBleedOn)
   const [recT, setRecT] = useState(0)
   const [level, setLevel] = useState(0)
   useEffect(() => {
@@ -109,12 +110,12 @@ export default function Studio() {
     setRecState('saving')
     try {
       const blob = await rec.current.stop()
-      const latency = rec.current.latency
+      const latency = rec.current.latency, bleed = rec.current.bleedDb
       rec.current.close()
       const buf = await loadBuffer(blob)
-      const t = await uploadAsset(blob, 'take', id, { name: `Podejście ${takes.length + 1}`, duration: Math.round(buf.duration * 10) / 10, latency }, 'record')
+      const t = await uploadAsset(blob, 'take', id, { name: `Podejście ${takes.length + 1}`, duration: Math.round(buf.duration * 10) / 10, latency, ...(bleed ? { bleed_removed_db: bleed } : {}) }, 'record')
       setMainId(t.id); localStorage.setItem(mainKey(id), t.id)
-      toast('Nagranie zapisane')
+      toast(bleed ? `Nagranie zapisane. Usunięto bit z mikrofonu (−${bleed} dB).` : 'Nagranie zapisane')
     } catch (e) { toast(errText(e), true) } finally { setRecState('idle'); setRecT(0); setLevel(0) }
   }
 
@@ -212,16 +213,18 @@ export default function Studio() {
       {/* 2. NAGRAJ */}
       <section className={'card stage' + (!done[0] ? ' locked' : '')}>
         <div className="stage-head"><span className={'stage-num ' + stepCls(1)}>{done[1] ? <Check size={16} /> : 2}</span><h2>Nagraj wokal</h2></div>
-        <div className="row small muted" style={{ marginBottom: 8 }}><Headphones size={16} /><span className="grow">Załóż słuchawki – bit nie może wpadać do mikrofonu.</span>
+        <div className="row small muted" style={{ marginBottom: 8 }}><Headphones size={16} /><span className="grow">Najlepiej w słuchawkach. Bez nich aplikacja usunie bit z nagrania.</span>
           <button className="small grad-text" style={{ fontWeight: 700, whiteSpace: 'nowrap' }} onClick={() => setCalOpen(true)}>{cal ? `${Math.round(cal * 1000)} ms` : 'Kalibruj'}</button></div>
         <div className="rec-wrap">
           <button className={'rec-btn' + (recState === 'on' ? ' on' : '')} disabled={!done[0] || recState === 'saving'}
             onClick={recState === 'on' ? stopRec : startRec} aria-label={recState === 'on' ? 'Zatrzymaj' : 'Nagrywaj'}>
             <span className="core" />
           </button>
-          <div className="timer">{recState === 'saving' ? 'Zapisuję…' : fmtTime(recT)}</div>
+          <div className="timer">{recState === 'saving' ? (bleedOn && beatBuf ? 'Czyszczę i zapisuję…' : 'Zapisuję…') : fmtTime(recT)}</div>
           <div className="meter"><div style={{ width: `${level * 100}%` }} /></div>
         </div>
+        <div className="row small" style={{ marginTop: 10 }}><span className="grow"><b>Usuń bit z mikrofonu</b><br /><span className="muted">Gdy nagrywasz bez słuchawek, odejmuje bit, który wpadł do nagrania.</span></span>
+          <Switch on={bleedOn} onChange={(v) => { setBleedOn(v); setRemoveBleed(v) }} /></div>
         {takes.length > 0 && <div className="section-title" style={{ marginTop: 16 }}>Podejścia</div>}
         {takes.map((t) => (
           <div key={t.id} className="list-item" style={{ padding: 10 }}>
