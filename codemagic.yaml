@@ -1,0 +1,57 @@
+# iOS: podpis i wysyłka buildu do App Store Connect (TestFlight) na Codemagic. Uruchamiane tylko ręcznie.
+# Bez wysyłki do recenzji: submit_to_testflight i submit_to_app_store = false (o recenzji decyduje Dawid).
+# Adres bazy, klucz publiczny i identyfikatory Google są w zmiennych aplikacji w Codemagic (grupa brd_studio), nie w repo.
+workflows:
+  brd-studio-ios:
+    name: BRD Studio iOS (TestFlight)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: ObronaStrozy
+    environment:
+      groups:
+        - brd_studio
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: pl.brdstudio.app
+      node: 24
+      xcode: latest
+      vars:
+        XCODE_PROJECT: app/ios/App/App.xcodeproj
+        XCODE_SCHEME: App
+    scripts:
+      - name: Aplikacja i powłoka Capacitor
+        script: |
+          set -e
+          cd app
+          npm ci
+          npm run build
+          npx cap sync ios
+      - name: Logowanie Google (schemat URL z identyfikatora klienta iOS)
+        script: |
+          set -e
+          PL=app/ios/App/App/Info.plist
+          SCHEME="com.googleusercontent.apps.${VITE_GOOGLE_IOS_CLIENT_ID%.apps.googleusercontent.com}"
+          /usr/libexec/PlistBuddy -c "Delete :CFBundleURLTypes" "$PL" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" "$PL"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0 dict" "$PL"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" "$PL"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string $SCHEME" "$PL"
+          /usr/libexec/PlistBuddy -c "Delete :ITSAppUsesNonExemptEncryption" "$PL" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$PL"
+      - name: Numer buildu i wersja
+        script: |
+          set -e
+          perl -i -pe 's/CURRENT_PROJECT_VERSION = \d+;/CURRENT_PROJECT_VERSION = '"$BUILD_NUMBER"';/g; s/MARKETING_VERSION = [^;]+;/MARKETING_VERSION = 1.0.0;/g' "$XCODE_PROJECT/project.pbxproj"
+      - name: Profil na projekcie
+        script: xcode-project use-profiles
+      - name: Budowa IPA
+        script: xcode-project build-ipa --project "$XCODE_PROJECT" --scheme "$XCODE_SCHEME"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false
+        submit_to_app_store: false

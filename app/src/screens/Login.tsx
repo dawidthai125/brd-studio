@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Mail } from 'lucide-react'
 import { signInEmail, signInProvider, startDemo } from '../lib/api'
 import { DEMO } from '../lib/supabase'
+import { APPLE_AVAILABLE, GOOGLE_AVAILABLE, LoginCancelled } from '../lib/social'
 import { errText, useToast } from '../components/ui'
 
 const Apple = () => (
@@ -22,7 +23,7 @@ export default function Login() {
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true)
-    try { await fn() } catch (e) { toast(errText(e), true) } finally { setBusy(false) }
+    try { await fn() } catch (e) { if (!(e instanceof LoginCancelled)) toast(errText(e), true) } finally { setBusy(false) }
   }
 
   return (
@@ -34,8 +35,8 @@ export default function Login() {
 
       {mode === 'start' ? (
         <div className="stack">
-          <button className="btn white block" disabled={busy} onClick={() => run(() => signInProvider('apple'))}><Apple />Kontynuuj z Apple</button>
-          <button className="btn block" disabled={busy} onClick={() => run(() => signInProvider('google'))}><Google />Kontynuuj z Google</button>
+          {(APPLE_AVAILABLE || DEMO) && <button className="btn white block" disabled={busy} onClick={() => run(() => signInProvider('apple'))}><Apple />Kontynuuj z Apple</button>}
+          {(GOOGLE_AVAILABLE || DEMO) && <button className="btn block" disabled={busy} onClick={() => run(() => signInProvider('google'))}><Google />Kontynuuj z Google</button>}
           <button className="btn ghost block" onClick={() => setMode('email')}><Mail size={18} />Użyj e-maila</button>
           {DEMO && <button className="btn ghost block small" onClick={() => run(startDemo)}>Wejdź w trybie demo</button>}
         </div>

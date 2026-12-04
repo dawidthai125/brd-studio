@@ -6,6 +6,9 @@ const config: CapacitorConfig = {
   webDir: 'dist',
   backgroundColor: '#0A0A0F',
   ios: { contentInset: 'never' },
+  plugins: {
+    SocialLogin: { providers: { google: true, apple: true, facebook: false, twitter: false }, logLevel: 1 },
+  },
 }
 
 export default config

@@ -36,6 +36,10 @@ android {
         }
     }
     buildTypes {
+        debug {
+            // APK testowy podpisany tym samym kluczem co wersja sklepowa – działa wtedy logowanie przez Google
+            if (System.getenv("BRD_KEYSTORE_FILE")) signingConfig signingConfigs.release
+        }
         release {
             if (System.getenv("BRD_KEYSTORE_FILE")) signingConfig signingConfigs.release
             minifyEnabled true

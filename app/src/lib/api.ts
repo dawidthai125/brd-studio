@@ -3,6 +3,7 @@ import { supabase, DEMO } from './supabase'
 export { BEAT_GEN } from './supabase'
 import { synthDemoBeat } from './audio'
 import { purchase, restore, IOS, SUB_ID } from './store'
+import { nativeSignIn } from './social'
 
 export type AssetKind = 'beat' | 'take' | 'mix' | 'master'
 export interface Project { id: string; title: string; bpm: number | null; musical_key: string | null; beat_asset_id: string | null; catalog_beat_id?: string | null; updated_at: string }
@@ -51,8 +52,7 @@ export async function signInEmail(email: string, password: string, register: boo
 }
 export async function signInProvider(provider: 'apple' | 'google') {
   if (DEMO) { const s = load(); s.user = provider === 'apple' ? 'Apple ID' : 'Google'; save(s); changed(); return }
-  const { error } = await supabase!.auth.signInWithOAuth({ provider })
-  if (error) throw error
+  await nativeSignIn(supabase!, provider)
 }
 export async function signOut() {
   if (DEMO) { const s = load(); s.user = null; save(s); changed(); return }

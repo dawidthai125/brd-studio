@@ -29,9 +29,19 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_GOOGLE_WEB_CLIENT_ID: ${{ secrets.VITE_GOOGLE_WEB_CLIENT_ID }}
+          VITE_GOOGLE_IOS_CLIENT_ID: ${{ secrets.VITE_GOOGLE_IOS_CLIENT_ID }}
       - run: npx cap sync android
+      - name: Klucz podpisu (ten sam co w sklepie – logowanie Google)
+        run: echo "$KS" | base64 -d > "$RUNNER_TEMP/upload.p12"
+        env:
+          KS: ${{ secrets.BRD_ANDROID_UPLOAD_KEYSTORE_B64 }}
       - run: ./gradlew assembleDebug --no-daemon
         working-directory: app/android
+        env:
+          BRD_KEYSTORE_FILE: ${{ runner.temp }}/upload.p12
+          BRD_KEYSTORE_PASSWORD: ${{ secrets.BRD_ANDROID_KEYSTORE_PASSWORD }}
+          BRD_KEY_ALIAS: ${{ secrets.BRD_ANDROID_KEY_ALIAS }}
       - uses: actions/upload-artifact@v4
         with:
           name: brd-studio-apk-${{ github.run_number }}
