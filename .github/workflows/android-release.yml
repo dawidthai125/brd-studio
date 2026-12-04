@@ -1,0 +1,50 @@
+name: Android – AAB do sklepu
+# Podpisany pakiet AAB do Google Play (tylko ręcznie). Wysyłka do sklepu – osobno, za zgodą Dawida.
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Wersja (np. 1.0.0)'
+        default: '1.0.0'
+permissions:
+  contents: read
+jobs:
+  aab:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+      - run: npx cap sync android
+      - name: Klucz podpisu
+        run: echo "$KS" | base64 -d > "$RUNNER_TEMP/upload.p12"
+        env:
+          KS: ${{ secrets.BRD_ANDROID_UPLOAD_KEYSTORE_B64 }}
+      - run: ./gradlew bundleRelease --no-daemon
+        working-directory: app/android
+        env:
+          BRD_KEYSTORE_FILE: ${{ runner.temp }}/upload.p12
+          BRD_KEYSTORE_PASSWORD: ${{ secrets.BRD_ANDROID_KEYSTORE_PASSWORD }}
+          BRD_KEY_ALIAS: ${{ secrets.BRD_ANDROID_KEY_ALIAS }}
+          BRD_VERSION_CODE: ${{ github.run_number }}
+          BRD_VERSION_NAME: ${{ inputs.version_name }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: brd-studio-aab-${{ github.run_number }}
+          path: app/android/app/build/outputs/bundle/release/app-release.aab
+          retention-days: 30

@@ -13,8 +13,9 @@ android {
     defaultConfig {
         applicationId "pl.brdstudio.app"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // Numer wersji z CI (GitHub run_number), lokalnie 1.
+        versionCode((System.getenv("BRD_VERSION_CODE") ?: "1") as int)
+        versionName System.getenv("BRD_VERSION_NAME") ?: "1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -22,8 +23,21 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Podpis wersji do sklepu: klucz tylko w sekretach CI (BRD_KEYSTORE_FILE itd.), nigdy w repo.
+    signingConfigs {
+        release {
+            if (System.getenv("BRD_KEYSTORE_FILE")) {
+                storeFile file(System.getenv("BRD_KEYSTORE_FILE"))
+                storeType "pkcs12"
+                storePassword System.getenv("BRD_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("BRD_KEY_ALIAS")
+                keyPassword System.getenv("BRD_KEYSTORE_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         release {
+            if (System.getenv("BRD_KEYSTORE_FILE")) signingConfig signingConfigs.release
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
