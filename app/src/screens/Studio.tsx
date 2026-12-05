@@ -4,7 +4,7 @@ import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Downloa
 import { getProject, updateProject, deleteProject, listAssets, listCatalog, setProjectBeat, uploadAsset, deleteAsset, assetUrl, BEAT_GEN, type Asset } from '../lib/api'
 import { Player, Recorder, removeBleedOn, setRemoveBleed, calibrateLatency, calibratedLatency, clearCalibration, loadBuffer, peaks, renderMix, toWav, fmtTime, defaultMix, type MixSettings } from '../lib/audio'
 import { master as runMaster } from '../lib/master'
-import { neededVocalGain, tooQuiet, VOCAL_GAIN_MAX, mono } from '../lib/levels'
+import { neededVocalGain, tooQuiet, VOCAL_GAIN_MAX, mono, fitPeak } from '../lib/levels'
 import { saveFile } from '../lib/save'
 import { brdTune, estimateKey, keyId, keyName, parseKey, NOTES, type Key } from '../lib/tune'
 import { Sheet, Switch, TopBar, Wave, useData, useToast, errText } from '../components/ui'
@@ -217,8 +217,11 @@ export default function Studio() {
   const exportMix = async () => {
     setBusy('export')
     try {
-      const wav = toWav(await renderMix(beatBuf, vocal, vocalMix))
-      await download(wav, `${project?.title || 'BRD'} - miks.wav`, toast)
+      const mixBuf = await renderMix(beatBuf, vocal, vocalMix)
+      // bez tego głośny wokal + bit dają w pliku twardy przester (WAV obcina > 0 dBFS)
+      const cut = fitPeak(Array.from({ length: mixBuf.numberOfChannels }, (_, i) => mixBuf.getChannelData(i)))
+      await download(toWav(mixBuf), `${project?.title || 'BRD'} - miks.wav`, toast)
+      if (cut > 0) toast(`Miks był za głośny – ściszyłem cały plik o ${cut.toString().replace('.', ',')} dB, żeby nie było przesteru. Głośność do publikacji ustawi Master.`)
       setMixedOnce(true); localStorage.setItem(mixKey(id) + '-done', '1')
     } catch (e) { toast(errText(e), true) } finally { setBusy(null) }
   }
