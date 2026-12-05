@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Mic, SlidersHorizontal, Sparkles, Wand2, Check, Disc3 } from 'lucide-react'
+import { Mic, SlidersHorizontal, Sparkles, Wand2, Check, Disc3, FileText } from 'lucide-react'
 import { startTrial, signOut, restorePurchases, BEAT_GEN } from '../lib/api'
 import { PurchaseCancelled } from '../lib/store'
 import DeleteAccount from '../components/DeleteAccount'
@@ -11,7 +11,8 @@ const features = [
   { ic: SlidersHorizontal, t: 'Miks i BRD TUNE', d: 'Głośność, oczyszczanie i strojenie wokalu jednym ruchem.' },
   { ic: Wand2, t: 'Master gotowy do wydania', d: 'Głośność i brzmienie jak w streamingu.' },
   { ic: Disc3, t: 'Katalog bitów BRD Studio', d: 'Gotowe bity w cenie subskrypcji – wybierz i nagrywaj.' },
-  ...(BEAT_GEN ? [{ ic: Sparkles, t: '10 BRD Coins co miesiąc', d: '1 moneta = 1 bit wygenerowany z Twojego opisu.' }] : []),
+  { ic: FileText, t: 'Tekst na ekranie przy nagrywaniu', d: 'Notatnik w projekcie, odliczanie i płynne przewijanie tekstu.' },
+  { ic: Sparkles, t: '10 BRD Coins co miesiąc', d: BEAT_GEN ? '1 moneta = 1 bit z opisu albo dodatkowe miejsce w projekcie.' : '1 moneta = dodatkowy arkusz tekstu albo master w projekcie.' },
 ]
 
 export default function Paywall() {

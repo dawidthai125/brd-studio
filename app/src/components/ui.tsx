@@ -80,7 +80,7 @@ export function TopBar({ title, back, backTo, right }: { title: string; back?: b
     <div className="topbar">
       {back && <button className="back" onClick={() => (backTo ? nav(backTo, { replace: true }) : nav(-1))} aria-label="Wstecz"><ChevronLeft size={22} /></button>}
       {back ? <div className="title-sm">{title}</div> : <h1>{title}</h1>}
-      {right ?? (BEAT_GEN ? <CoinChip /> : null)}
+      {right ?? <CoinChip />}
     </div>
   )
 }

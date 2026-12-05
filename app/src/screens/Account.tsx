@@ -9,7 +9,7 @@ import { DemoBanner, Sheet, TopBar, useData, useToast, errText } from '../compon
 
 const REASONS: Record<string, string> = {
   subscription_grant: 'Monety z abonamentu', purchase: 'Zakup pakietu', beat_generation: 'Wygenerowany bit',
-  job_refund: 'Zwrot za nieudany bit', store_refund: 'Zwrot w sklepie', admin: 'Korekta',
+  job_refund: 'Zwrot za nieudany bit', project_slot: 'Dodatkowe miejsce w projekcie', store_refund: 'Zwrot w sklepie', admin: 'Korekta',
 }
 const zl = (v: number) => v.toFixed(2).replace('.', ',') + ' zł'
 
@@ -38,11 +38,11 @@ export default function Account() {
       <TopBar title="Konto" right={<span />} />
       <DemoBanner />
 
-      {BEAT_GEN && <>
+      <>
       <div className="card" style={{ background: 'var(--grad)', border: 0, color: '#fff' }}>
         <div className="small" style={{ fontWeight: 700, opacity: 0.85 }}>BRD Coins</div>
         <div style={{ fontSize: 48, fontWeight: 850, letterSpacing: '-0.03em', lineHeight: 1.1 }}>{bal ?? '–'}</div>
-        <div className="small" style={{ opacity: 0.9 }}>1 moneta = 1 wygenerowany bit · +10 co miesiąc w abonamencie</div>
+        <div className="small" style={{ opacity: 0.9 }}>1 moneta = +1 arkusz tekstu albo +1 master w wybranym projekcie{BEAT_GEN ? ' albo 1 wygenerowany bit' : ''} · +10 co miesiąc w abonamencie</div>
       </div>
 
       <div className="section-title">Dokup monety</div>
@@ -53,12 +53,12 @@ export default function Account() {
             {best?.product_id === p.product_id && <span className="tag hot" style={{ position: 'absolute', top: -9, right: 10 }}>Najtaniej</span>}
             <div className="row" style={{ gap: 8 }}><span className="coin-dot">B</span><span style={{ fontSize: 26, fontWeight: 850 }}>{p.coins}</span></div>
             <div style={{ fontWeight: 700, marginTop: 8 }}>{zl(p.price_pln)}</div>
-            <div className="small muted">{zl(p.price_pln / p.coins)} za bit</div>
+            <div className="small muted">{zl(p.price_pln / p.coins)} za monetę</div>
           </button>
         ))}
       </div>
 
-      </>}
+      </>
 
       <div className="section-title">Subskrypcja</div>
       <div className="list-item">
@@ -80,10 +80,10 @@ export default function Account() {
         </div>
       )}
       {DEMO && sub?.status === 'trial' && (
-        <button className="btn block sm" style={{ marginTop: 10 }} onClick={() => demoFirstPayment().then(() => toast(BEAT_GEN ? 'Demo: pierwsza płatność, +10 BRD Coins' : 'Demo: pierwsza płatność'))}>Demo: zasymuluj koniec okresu próbnego</button>
+        <button className="btn block sm" style={{ marginTop: 10 }} onClick={() => demoFirstPayment().then(() => toast('Demo: pierwsza płatność, +10 BRD Coins'))}>Demo: zasymuluj koniec okresu próbnego</button>
       )}
 
-      {BEAT_GEN && !!ledger?.length && <>
+      {!!ledger?.length && <>
         <div className="section-title">Historia monet</div>
         <div className="card" style={{ padding: '4px 16px' }}>
           {ledger.map((l) => (

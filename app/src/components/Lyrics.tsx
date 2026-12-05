@@ -1,0 +1,231 @@
+// Notatnik z tekstem utworu: arkusze w projekcie + pełnoekranowy podgląd do nagrywania
+// (odliczanie, przybliżanie palcami, powolne przewijanie z regulowaną prędkością).
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Plus, Trash2, Maximize2, Minimize2, Play, Pause, Square, Loader2, Lock, Minus } from 'lucide-react'
+import { listNotes, createNote, saveNote, deleteNote, getProjectLimits, buyProjectSlot, limitError, NOTE_CHARS, type Note, type ProjectLimits } from '../lib/api'
+import { fmtTime } from '../lib/audio'
+import { errText, useData, useToast } from './ui'
+
+// ---------- ustawienia zapamiętane na urządzeniu ----------
+const LS_COUNT = 'brd-odliczanie'
+const LS_OPEN = 'brd-tekst-przy-nagrywaniu'
+const LS_FONT = 'brd-tekst-rozmiar'
+const LS_SCROLL = 'brd-tekst-przewijanie'
+const LS_SPEED = 'brd-tekst-predkosc'
+export const countdownSecs = () => { const v = Number(localStorage.getItem(LS_COUNT) ?? 3); return Number.isFinite(v) ? Math.min(10, Math.max(0, Math.round(v))) : 3 }
+export const setCountdownSecs = (v: number) => localStorage.setItem(LS_COUNT, String(v))
+export const openLyricsOnRec = () => localStorage.getItem(LS_OPEN) !== '0'
+export const setOpenLyricsOnRec = (v: boolean) => localStorage.setItem(LS_OPEN, v ? '1' : '0')
+const FONT_MIN = 14, FONT_MAX = 72
+
+// ---------- arkusze projektu ----------
+export function useNotes(projectId: string) {
+  const toast = useToast()
+  const [notes, reload] = useData(() => listNotes(projectId), [projectId])
+  const [limits, reloadLimits] = useData<ProjectLimits>(() => getProjectLimits(projectId), [projectId])
+  const [local, setLocal] = useState<Record<string, string>>({}) // treść w trakcie pisania (przed zapisem)
+  const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
+  const pendingRef = useRef<Record<string, string>>({})
+
+  const flush = useCallback(async (id: string) => {
+    clearTimeout(timers.current[id])
+    const body = pendingRef.current[id]
+    if (body == null) return
+    delete pendingRef.current[id]
+    try { await saveNote(id, { body }) } catch (e) { pendingRef.current[id] = body; toast(`Nie zapisałem tekstu: ${errText(e)}`, true) }
+  }, [toast])
+  const edit = (id: string, body: string) => {
+    const b = body.slice(0, NOTE_CHARS)
+    setLocal((l) => ({ ...l, [id]: b }))
+    pendingRef.current[id] = b
+    clearTimeout(timers.current[id])
+    timers.current[id] = setTimeout(() => void flush(id), 700)
+  }
+  // zapisz przy wyjściu z ekranu i przy schowaniu aplikacji
+  useEffect(() => {
+    const all = () => Object.keys(pendingRef.current).forEach((id) => void flush(id))
+    const onHide = () => { if (document.hidden) all() }
+    document.addEventListener('visibilitychange', onHide)
+    return () => { document.removeEventListener('visibilitychange', onHide); all() }
+  }, [flush])
+
+  const bodyOf = (n: Note) => local[n.id] ?? n.body
+  const add = async (): Promise<Note | null> => {
+    try { const n = await createNote(projectId, `Tekst ${(notes?.length ?? 0) + 1}`); reload(); return n }
+    catch (e) { toast(limitError(e) ?? errText(e), true); return null }
+  }
+  const remove = async (n: Note) => {
+    clearTimeout(timers.current[n.id]); delete pendingRef.current[n.id]
+    try { await deleteNote(n.id); reload() } catch (e) { toast(errText(e), true) }
+  }
+  const rename = async (n: Note, title: string) => { try { await saveNote(n.id, { title }); reload() } catch (e) { toast(errText(e), true) } }
+  return { notes, limits, bodyOf, edit, add, remove, rename, reload, reloadLimits }
+}
+
+// Przycisk „dokup miejsce za coin” – wspólny dla arkuszy i masterów.
+export function BuySlot({ projectId, kind, cost, onDone }: { projectId: string; kind: 'notes' | 'masters'; cost: number; onDone: () => void }) {
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  const what = kind === 'notes' ? 'arkusz' : 'miejsce na master'
+  return (
+    <button className="btn sm" disabled={busy} onClick={async () => {
+      if (!confirm(`Dokupić ${what} w tym projekcie za ${cost} BRD Coin?`)) return
+      setBusy(true)
+      try { await buyProjectSlot(projectId, kind); toast(kind === 'notes' ? 'Dodano miejsce na arkusz' : 'Dodano miejsce na master'); onDone() }
+      catch (e) { toast(errText(e), true) } finally { setBusy(false) }
+    }}>{busy ? <Loader2 size={16} className="spin" /> : <span className="coin-dot" style={{ width: 16, height: 16, fontSize: 9 }}>B</span>}+1 za {cost} coin</button>
+  )
+}
+
+type NotesApi = ReturnType<typeof useNotes>
+
+// Karta „Tekst” na ekranie projektu.
+export function LyricsCard({ projectId, api, activeId, setActiveId, onOpen }: { projectId: string; api: NotesApi; activeId: string | null; setActiveId: (id: string) => void; onOpen: () => void }) {
+  const { notes, limits, bodyOf, edit, add, remove, rename, reloadLimits } = api
+  const active = notes?.find((n) => n.id === activeId) ?? notes?.[0] ?? null
+  const full = !!limits && (notes?.length ?? 0) >= limits.notes
+  const body = active ? bodyOf(active) : ''
+  return (
+    <section className="card stage">
+      <div className="stage-head">
+        <h2>Tekst</h2>
+        {limits && <span className="small muted">{notes?.length ?? 0}/{limits.notes}</span>}
+        {active && <button className="icon-btn" onClick={onOpen} aria-label="Pełny ekran"><Maximize2 size={18} /></button>}
+      </div>
+      <div className="note-tabs">
+        {notes?.map((n) => (
+          <button key={n.id} className={'note-tab' + (n.id === active?.id ? ' on' : '')} onClick={() => setActiveId(n.id)}
+            onDoubleClick={() => { const t = prompt('Nazwa arkusza', n.title); if (t?.trim()) void rename(n, t.trim()) }}>{n.title}</button>
+        ))}
+        {!full && <button className="note-tab add" onClick={async () => { const n = await add(); if (n) setActiveId(n.id) }} aria-label="Nowy arkusz"><Plus size={16} />{notes?.length ? '' : 'Nowy arkusz'}</button>}
+      </div>
+      {full && <div className="row small muted" style={{ margin: '8px 0' }}><Lock size={14} /><span className="grow">Limit arkuszy w tym projekcie.</span>
+        <BuySlot projectId={projectId} kind="notes" cost={limits!.slotCost} onDone={reloadLimits} /></div>}
+      {active ? (
+        <>
+          <textarea className="input note-area" value={body} maxLength={NOTE_CHARS} placeholder="Wpisz albo wklej tekst zwrotek i refrenu…"
+            onChange={(e) => edit(active.id, e.target.value)} />
+          <div className="row small dim" style={{ marginTop: 6 }}>
+            <span className="grow">{body.length}/{NOTE_CHARS} znaków</span>
+            <button className="small" onClick={() => { const t = prompt('Nazwa arkusza', active.title); if (t?.trim()) void rename(active, t.trim()) }}>Zmień nazwę</button>
+            <button className="icon-btn" onClick={() => { if (confirm(`Usunąć arkusz „${active.title}”?`)) void remove(active) }} aria-label="Usuń arkusz"><Trash2 size={16} /></button>
+          </div>
+        </>
+      ) : notes && <p className="muted small" style={{ margin: 0 }}>Dodaj arkusz z tekstem – przy nagrywaniu otworzy się na pełnym ekranie.</p>}
+    </section>
+  )
+}
+
+// ---------- pełnoekranowy notatnik ----------
+export interface PrompterProps {
+  api: NotesApi
+  activeId: string | null
+  setActiveId: (id: string) => void
+  recState: 'idle' | 'count' | 'on' | 'saving'
+  count: number
+  recT: number
+  level: number
+  playing: boolean
+  canRecord: boolean
+  canPlay: boolean
+  onRecord: () => void
+  onStop: () => void
+  onPlay: () => void
+  onClose: () => void
+}
+
+export function Prompter(p: PrompterProps) {
+  const { api, activeId, setActiveId, recState } = p
+  const { notes, bodyOf, edit } = api
+  const active = notes?.find((n) => n.id === activeId) ?? notes?.[0] ?? null
+  const body = active ? bodyOf(active) : ''
+  const box = useRef<HTMLTextAreaElement>(null)
+
+  // rozmiar tekstu: szczypanie dwoma palcami albo przyciski A−/A+
+  const [font, setFont] = useState(() => Math.min(FONT_MAX, Math.max(FONT_MIN, Number(localStorage.getItem(LS_FONT)) || 26)))
+  const fontRef = useRef(font); fontRef.current = font
+  useEffect(() => localStorage.setItem(LS_FONT, String(Math.round(font))), [font])
+  useEffect(() => {
+    const el = box.current; if (!el) return
+    let start = 0, base = font
+    const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY)
+    const ts = (e: TouchEvent) => { if (e.touches.length === 2) { start = dist(e.touches); base = fontRef.current } }
+    const tm = (e: TouchEvent) => {
+      if (e.touches.length !== 2 || !start) return
+      e.preventDefault()
+      setFont(Math.min(FONT_MAX, Math.max(FONT_MIN, base * (dist(e.touches) / start))))
+    }
+    const te = (e: TouchEvent) => { if (e.touches.length < 2) start = 0 }
+    el.addEventListener('touchstart', ts, { passive: true })
+    el.addEventListener('touchmove', tm, { passive: false })
+    el.addEventListener('touchend', te, { passive: true })
+    return () => { el.removeEventListener('touchstart', ts); el.removeEventListener('touchmove', tm); el.removeEventListener('touchend', te) }
+  }, [active?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // przewijanie: ręczne albo powolne automatyczne (działa w trakcie nagrywania i odsłuchu)
+  const [auto, setAuto] = useState(() => localStorage.getItem(LS_SCROLL) === 'auto')
+  const [speed, setSpeed] = useState(() => Number(localStorage.getItem(LS_SPEED)) || 4) // 1–10
+  useEffect(() => { localStorage.setItem(LS_SCROLL, auto ? 'auto' : 'manual'); localStorage.setItem(LS_SPEED, String(speed)) }, [auto, speed])
+  const [paused, setPaused] = useState(false)
+  const touchUntil = useRef(0)
+  const running = auto && !paused && (recState === 'on' || p.playing)
+  useEffect(() => {
+    const el = box.current
+    if (!running || !el) return
+    let raf = 0, last = performance.now(), pos = el.scrollTop
+    const tick = (t: number) => {
+      const dt = Math.min(0.1, (t - last) / 1000); last = t
+      if (t < touchUntil.current) pos = el.scrollTop // palec na tekście: przejmij pozycję, potem jedź dalej od niej
+      else { pos += dt * speed * 9 * (fontRef.current / 26); el.scrollTop = pos }
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [running, speed])
+  // na start nagrywania/odsłuchu przewiń na początek tylko, gdy tekst jest już na końcu
+  useEffect(() => { const el = box.current; if (el && (recState === 'on' || p.playing) && el.scrollTop + el.clientHeight >= el.scrollHeight - 4) el.scrollTop = 0 }, [recState, p.playing])
+
+  const recording = recState === 'on' || recState === 'count'
+  return (
+    <div className="prompter">
+      <div className="prompter-bar">
+        <button className={'pr-btn rec' + (recording ? ' on' : '')} disabled={!p.canRecord && !recording || recState === 'saving'}
+          onClick={recording ? p.onStop : p.onRecord} aria-label={recording ? 'Zatrzymaj nagrywanie' : 'Nagrywaj'}><span className="core" /></button>
+        <button className="pr-btn" disabled={!p.canPlay || recording} onClick={p.onPlay} aria-label={p.playing ? 'Pauza' : 'Odtwórz'}>{p.playing ? <Pause size={20} /> : <Play size={20} style={{ marginLeft: 2 }} />}</button>
+        <button className="pr-btn" disabled={!recording && !p.playing} onClick={p.onStop} aria-label="Stop"><Square size={18} /></button>
+        <div className="grow center pr-time">
+          {recState === 'saving' ? 'Zapisuję…' : recState === 'count' ? 'Za chwilę…' : fmtTime(p.recT)}
+          <div className="meter" style={{ marginTop: 4, height: 4 }}><div style={{ width: `${p.level * 100}%` }} /></div>
+        </div>
+        <button className="pr-btn" onClick={p.onClose} aria-label="Zwiń notatnik"><Minimize2 size={18} /></button>
+      </div>
+
+      <div className="prompter-tools">
+        {notes && notes.length > 1 && <select className="input" style={{ padding: '6px 8px', maxWidth: 130 }} value={active?.id} onChange={(e) => setActiveId(e.target.value)}>
+          {notes.map((n) => <option key={n.id} value={n.id}>{n.title}</option>)}
+        </select>}
+        <button className="pr-chip" onClick={() => setFont((f) => Math.max(FONT_MIN, f - 4))} aria-label="Mniejszy tekst"><Minus size={14} />A</button>
+        <button className="pr-chip" onClick={() => setFont((f) => Math.min(FONT_MAX, f + 4))} aria-label="Większy tekst"><Plus size={14} />A</button>
+        <div className="seg" style={{ padding: 2 }}>
+          <button className={!auto ? 'on' : ''} style={{ padding: '6px 10px' }} onClick={() => setAuto(false)}>Ręcznie</button>
+          <button className={auto ? 'on' : ''} style={{ padding: '6px 10px' }} onClick={() => { setAuto(true); setPaused(false) }}>Auto</button>
+        </div>
+        {auto && <>
+          <input type="range" min={1} max={10} step={1} value={speed} onChange={(e) => setSpeed(+e.target.value)} aria-label="Prędkość przewijania" style={{ flex: 1, minWidth: 80 }} />
+          <span className="small muted" style={{ minWidth: 16 }}>{speed}</span>
+          <button className="pr-chip" onClick={() => setPaused((v) => !v)} aria-label={paused ? 'Wznów przewijanie' : 'Wstrzymaj przewijanie'}>{paused ? <Play size={14} /> : <Pause size={14} />}</button>
+        </>}
+      </div>
+
+      {active ? (
+        <textarea ref={box} className="prompter-text" style={{ fontSize: font }} value={body} maxLength={NOTE_CHARS}
+          readOnly={recording} placeholder="Wpisz tekst utworu…"
+          onTouchStart={() => { touchUntil.current = performance.now() + 1500 }} onTouchMove={() => { touchUntil.current = performance.now() + 1500 }}
+          onWheel={() => { touchUntil.current = performance.now() + 1500 }}
+          onChange={(e) => edit(active.id, e.target.value)} />
+      ) : <div className="empty" style={{ flex: 1 }}>Ten projekt nie ma jeszcze tekstu. Zwiń notatnik i dodaj arkusz w karcie „Tekst”.</div>}
+
+      {recState === 'count' && p.count > 0 && <div className="countdown" aria-live="assertive">{p.count}</div>}
+    </div>
+  )
+}

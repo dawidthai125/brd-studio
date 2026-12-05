@@ -167,3 +167,23 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 24px;
 /* Tablety (iPad, Android, wewnętrzny ekran składaków): większy interfejs zamiast wąskiej kolumny telefonu. */
 @media (min-width: 768px) and (min-height: 700px) { body { zoom: 1.2; } }
 @media (min-width: 1000px) and (min-height: 900px) { body { zoom: 1.4; } }
+
+/* notatnik z tekstem */
+textarea, .note-area, .prompter-text { user-select: text; -webkit-user-select: text; }
+.note-tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; -webkit-overflow-scrolling: touch; }
+.note-tab { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 7px 12px; border-radius: 10px; background: var(--surface-2); color: var(--muted); font-weight: 700; font-size: 13px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-tab.on { background: var(--grad); color: #fff; }
+.note-tab.add { color: var(--text); border: 1px dashed var(--line); background: none; }
+.note-area { width: 100%; min-height: 150px; resize: vertical; line-height: 1.5; }
+.prompter { position: fixed; inset: 0; z-index: 35; background: var(--bg); display: flex; flex-direction: column; padding: calc(var(--top) + 8px) 12px calc(var(--bottom) + 8px); }
+.prompter-bar { display: flex; align-items: center; gap: 8px; padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
+.pr-btn { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--surface-2); flex: none; }
+.pr-btn:disabled { opacity: .35; }
+.pr-btn.rec { border: 3px solid #fff; border-radius: 50%; background: none; }
+.pr-btn.rec .core { width: 26px; height: 26px; border-radius: 50%; background: var(--rec); transition: all .2s; }
+.pr-btn.rec.on .core { width: 16px; height: 16px; border-radius: 4px; }
+.pr-time { font-variant-numeric: tabular-nums; font-weight: 800; font-size: 18px; min-width: 0; }
+.prompter-tools { display: flex; align-items: center; gap: 8px; padding: 8px 2px; flex-wrap: wrap; }
+.pr-chip { display: inline-flex; align-items: center; gap: 2px; padding: 6px 10px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); font-weight: 800; font-size: 14px; }
+.prompter-text { flex: 1; width: 100%; background: none; border: 0; outline: none; resize: none; padding: 8px 6px 50vh; line-height: 1.45; font-weight: 700; white-space: pre-wrap; overflow-y: auto; touch-action: pan-y; }
+.countdown { position: fixed; inset: 0; z-index: 36; display: grid; place-items: center; font-size: 160px; font-weight: 900; color: #fff; background: rgba(10, 10, 15, .55); pointer-events: none; font-variant-numeric: tabular-nums; }

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Download, Wand2, Loader2, MoreHorizontal, Pencil, Music2, Disc3 } from 'lucide-react'
-import { getProject, updateProject, deleteProject, listAssets, listCatalog, setProjectBeat, uploadAsset, deleteAsset, assetUrl, BEAT_GEN, type Asset } from '../lib/api'
+import { getProject, updateProject, deleteProject, listAssets, listCatalog, setProjectBeat, uploadAsset, deleteAsset, assetUrl, limitError, BEAT_GEN, type Asset } from '../lib/api'
+import { useNotes, LyricsCard, Prompter, BuySlot, countdownSecs, setCountdownSecs, openLyricsOnRec, setOpenLyricsOnRec } from '../components/Lyrics'
 import { Player, Recorder, removeBleedOn, setRemoveBleed, calibrateLatency, calibratedLatency, clearCalibration, loadBuffer, vocalAfterChain, DUCK_DB, peaks, renderMix, toWav, fmtTime, defaultMix, type MixSettings } from '../lib/audio'
 import { master as runMaster } from '../lib/master'
 import { vocalEq } from '../lib/spectrum'
@@ -137,9 +138,25 @@ export default function Studio() {
     player.current.play(beatBuf, what === 'mix' ? vocal : null, vocalMix, 0); setPlaying(what)
   }
 
+  // tekst utworu i pełnoekranowy notatnik
+  const notesApi = useNotes(id)
+  const [noteId, setNoteId] = useState<string | null>(() => localStorage.getItem(`brd-note-${id}`))
+  useEffect(() => { if (noteId) localStorage.setItem(`brd-note-${id}`, noteId) }, [id, noteId])
+  const [prompterOpen, setPrompterOpen] = useState(false)
+  const [countSecs, setCountSecsState] = useState(countdownSecs)
+  const [lyricsOnRec, setLyricsOnRec] = useState(openLyricsOnRec)
+
   // nagrywanie
   const rec = useRef<Recorder | null>(null)
-  const [recState, setRecState] = useState<'idle' | 'on' | 'saving'>('idle')
+  const [recState, setRecState] = useState<'idle' | 'count' | 'on' | 'saving'>('idle')
+  const [count, setCount] = useState(0)
+  const countTimer = useRef<number | null>(null)
+  const cancelCount = () => {
+    if (countTimer.current) clearInterval(countTimer.current)
+    countTimer.current = null; setCount(0)
+    rec.current?.close(); rec.current = null; setRecState('idle')
+  }
+  useEffect(() => () => { if (countTimer.current) clearInterval(countTimer.current) }, [])
   const [bleedOn, setBleedOn] = useState(removeBleedOn)
   const [recT, setRecT] = useState(0)
   const [level, setLevel] = useState(0)
@@ -156,15 +173,35 @@ export default function Studio() {
   const startRec = async (skipCalHint = false) => {
     // Pierwsze nagranie bez kalibracji: zaproponuj pomiar (bez niej wokal bywa kilkadziesiąt ms za bitem).
     if (!skipCalHint && !cal && !localStorage.getItem(CAL_HINT)) { localStorage.setItem(CAL_HINT, '1'); setCalFirst(true); setCalOpen(true); return }
-    try {
-      player.current.stop(); setPlaying(null)
-      rec.current = new Recorder(); await rec.current.open()
-      rec.current.start(beatBuf, mix.beatGain); setRecState('on')
-    } catch { toast('Brak dostępu do mikrofonu. Zezwól w ustawieniach telefonu.', true); rec.current?.close() }
+    if (recState !== 'idle') return
+    player.current.stop(); setPlaying(null)
+    if (lyricsOnRec) setPrompterOpen(true)
+    // mikrofon otwierany przed odliczaniem – pytanie o zgodę nie przerywa odliczania
+    try { rec.current = new Recorder(); await rec.current.open() }
+    catch { toast('Brak dostępu do mikrofonu. Zezwól w ustawieniach telefonu.', true); rec.current?.close(); rec.current = null; return }
+    const begin = () => {
+      try { rec.current!.start(beatBuf, mix.beatGain); setRecState('on') }
+      catch { toast('Nie udało się zacząć nagrywania.', true); rec.current?.close(); rec.current = null; setRecState('idle') }
+    }
+    const n = countdownSecs()
+    if (n <= 0) { begin(); return }
+    let left = n
+    setRecState('count'); setCount(left)
+    countTimer.current = window.setInterval(() => {
+      left -= 1
+      if (left > 0) { setCount(left); return }
+      if (countTimer.current) clearInterval(countTimer.current)
+      countTimer.current = null; setCount(0); begin()
+    }, 1000)
   }
   // Android/iOS odcinają mikrofon aplikacji w tle – zamiast nagrywać ciszę, zapisz nagranie do tego miejsca.
   const leftApp = useRef(false)
   useEffect(() => {
+    if (recState === 'count') {
+      const onHide = () => { if (document.hidden) cancelCount() }
+      document.addEventListener('visibilitychange', onHide)
+      return () => document.removeEventListener('visibilitychange', onHide)
+    }
     if (recState !== 'on') return
     const onHide = () => { if (document.hidden) { leftApp.current = true; void stopRec() } }
     document.addEventListener('visibilitychange', onHide)
@@ -251,7 +288,7 @@ export default function Studio() {
       await uploadAsset(toWav(r.buffer), 'master', id, { name: 'Master', lufs: r.lufs, true_peak: r.truePeak, target: loud, tone: r.tone, tone_gap: r.toneGap, duration: Math.round(r.buffer.duration) }, 'render')
       toast(`Master gotowy: ${r.lufs} LUFS`)
       setMixedOnce(true); localStorage.setItem(mixKey(id) + '-done', '1')
-    } catch (e) { toast(errText(e), true) } finally { setBusy(null); setMasterStep('') }
+    } catch (e) { toast(limitError(e) ?? errText(e), true) } finally { setBusy(null); setMasterStep('') }
   }
 
   // wybór bitu
@@ -273,6 +310,13 @@ export default function Studio() {
   const now = done.findIndex((d) => !d)
   const stepCls = (i: number) => (done[i] ? 'done' : i === now ? 'now' : '')
   const progress = playing && beatBuf ? pos / beatBuf.duration : 0
+  const masterLimit = notesApi.limits?.masters ?? 5
+  const mastersFull = masters.length >= masterLimit
+  const stopAll = () => {
+    if (recState === 'count') cancelCount()
+    else if (recState === 'on') void stopRec()
+    if (playing) { player.current.stop(); setPlaying(null) }
+  }
 
   return (
     <div className="screen no-tabs">
@@ -311,20 +355,30 @@ export default function Studio() {
         )}
       </section>
 
+      <LyricsCard projectId={id} api={notesApi} activeId={noteId} setActiveId={setNoteId} onOpen={() => setPrompterOpen(true)} />
+
       {/* 2. NAGRAJ */}
       <section className={'card stage' + (!done[0] ? ' locked' : '')}>
         <div className="stage-head"><span className={'stage-num ' + stepCls(1)}>{done[1] ? <Check size={16} /> : 2}</span><h2>Nagraj wokal</h2></div>
         <div className="row small muted" style={{ marginBottom: 8 }}><Headphones size={16} /><span className="grow">Najlepiej w słuchawkach. Bez nich aplikacja usunie bit z nagrania.</span>
           <button className="small grad-text" style={{ fontWeight: 700, whiteSpace: 'nowrap' }} onClick={() => setCalOpen(true)}>{cal ? `${Math.round(cal * 1000)} ms` : 'Kalibruj'}</button></div>
         <div className="rec-wrap">
-          <button className={'rec-btn' + (recState === 'on' ? ' on' : '')} disabled={!done[0] || recState === 'saving'}
-            onClick={recState === 'on' ? stopRec : () => void startRec()} aria-label={recState === 'on' ? 'Zatrzymaj' : 'Nagrywaj'}>
+          <button className={'rec-btn' + (recState === 'on' || recState === 'count' ? ' on' : '')} disabled={!done[0] || recState === 'saving'}
+            onClick={recState === 'on' ? stopRec : recState === 'count' ? cancelCount : () => void startRec()} aria-label={recState === 'idle' ? 'Nagrywaj' : 'Zatrzymaj'}>
             <span className="core" />
           </button>
-          <div className="timer">{recState === 'saving' ? (bleedOn && beatBuf ? 'Czyszczę i zapisuję…' : 'Zapisuję…') : fmtTime(recT)}</div>
+          <div className="timer">{recState === 'saving' ? (bleedOn && beatBuf ? 'Czyszczę i zapisuję…' : 'Zapisuję…') : recState === 'count' ? `Start za ${count}` : fmtTime(recT)}</div>
           <div className="meter"><div style={{ width: `${level * 100}%`, ...(tooLoud ? { background: '#FF5A5A' } : {}) }} /></div>
           {tooLoud && <div className="small" style={{ color: '#FF5A5A', fontWeight: 700, marginTop: 6 }}>Za głośno – odsuń telefon albo nagraj ciszej</div>}
         </div>
+        <label className="row small" style={{ marginTop: 10 }}><span className="grow"><b>Odliczanie przed nagrywaniem</b><br /><span className="muted">Czas na przygotowanie po naciśnięciu „Nagrywaj”.</span></span>
+          <select className="input" style={{ padding: '6px 8px', width: 'auto' }} value={countSecs} disabled={recState !== 'idle'}
+            onChange={(e) => { const v = +e.target.value; setCountSecsState(v); setCountdownSecs(v) }}>
+            <option value={0}>Wył.</option>
+            {Array.from({ length: 10 }, (_, i) => i + 1).map((v) => <option key={v} value={v}>{v} s</option>)}
+          </select></label>
+        <div className="row small" style={{ marginTop: 10 }}><span className="grow"><b>Tekst na pełnym ekranie przy nagrywaniu</b><br /><span className="muted">Notatnik otwiera się od razu po naciśnięciu „Nagrywaj”.</span></span>
+          <Switch on={lyricsOnRec} onChange={(v) => { setLyricsOnRec(v); setOpenLyricsOnRec(v) }} /></div>
         <div className="row small" style={{ marginTop: 10 }}><span className="grow"><b>Usuń bit z mikrofonu</b><br /><span className="muted">Gdy nagrywasz bez słuchawek, odejmuje bit, który wpadł do nagrania.</span></span>
           <Switch on={bleedOn} onChange={(v) => { setBleedOn(v); setRemoveBleed(v) }} /></div>
         {pending && (
@@ -388,16 +442,25 @@ export default function Studio() {
           <button className={loud === 'stream' ? 'on' : ''} onClick={() => setLoud('stream')}>Streaming · -14 LUFS</button>
           <button className={loud === 'club' ? 'on' : ''} onClick={() => setLoud('club')}>Głośno · -11 LUFS</button>
         </div>
-        <button className="btn primary block" disabled={!vocal || busy !== null} onClick={master}>{busy === 'master' ? <><Loader2 size={18} className="spin" />{masterStep || 'Robię master'}…</> : <><Wand2 size={18} />Zrób master</>}</button>
+        <div className="row small muted" style={{ marginBottom: 8 }}><span className="grow">Zapisane mastery: {masters.length}/{masterLimit}</span>
+          {mastersFull && <BuySlot projectId={id} kind="masters" cost={notesApi.limits?.slotCost ?? 1} onDone={notesApi.reloadLimits} />}</div>
+        {mastersFull && <p className="small muted" style={{ marginTop: 0 }}>Brak miejsca na kolejny master w tym projekcie. Usuń stary albo dokup miejsce.</p>}
+        <button className="btn primary block" disabled={!vocal || busy !== null || mastersFull} onClick={master}>{busy === 'master' ? <><Loader2 size={18} className="spin" />{masterStep || 'Robię master'}…</> : <><Wand2 size={18} />Zrób master</>}</button>
         {masters.map((m) => (
           <div key={m.id} className="list-item" style={{ marginTop: 12, padding: 10 }}>
             <MasterPlay a={m} />
             <div className="grow small"><div style={{ fontWeight: 700 }}>{m.meta.lufs != null ? `${m.meta.lufs} LUFS · szczyt ${m.meta.true_peak} dB` : 'Master'}</div>
               <div className="dim">{new Date(m.created_at).toLocaleString('pl-PL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div></div>
             <button className="icon-btn" onClick={async () => { const u = await assetUrl(m); if (u) { const b = await (await fetch(u)).blob(); await download(b, `${project?.title || 'BRD'} - master.wav`, toast) } }} aria-label="Pobierz"><Download size={18} /></button>
+            <button className="icon-btn" onClick={async () => { if (confirm('Usunąć ten master?')) { try { await deleteAsset(m) } catch (e) { toast(errText(e), true) } } }} aria-label="Usuń master"><Trash2 size={18} /></button>
           </div>
         ))}
       </section>
+
+      {prompterOpen && <Prompter api={notesApi} activeId={noteId} setActiveId={setNoteId} recState={recState} count={count} recT={recT} level={level}
+        playing={!!playing} canRecord={done[0] && !!beatBuf} canPlay={!!beatBuf}
+        onRecord={() => void startRec()} onStop={stopAll} onPlay={() => toggle(vocal ? 'mix' : 'beat')}
+        onClose={() => setPrompterOpen(false)} />}
 
       <input ref={file} type="file" accept="audio/*" hidden onChange={(e) => onFile(e.target.files?.[0])} />
 

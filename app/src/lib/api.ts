@@ -200,7 +200,8 @@ export async function uploadAsset(blob: Blob, kind: AssetKind, projectId: string
   if (up.error) throw up.error
   const { data, error } = await supabase!.from('assets')
     .insert({ project_id: projectId, kind, source, storage_path: path, duration_s: (meta.duration as number) ?? null, meta }).select().single()
-  if (error) throw error
+  // np. limit masterów w projekcie: nie zostawiaj osieroconego pliku w chmurze
+  if (error) { await supabase!.storage.from('audio').remove([path]).catch(() => {}); throw error }
   changed(); return data
 }
 // ---------- katalog bitów BRD Studio (w cenie subskrypcji) ----------
@@ -241,6 +242,89 @@ export async function deleteAsset(a: Asset) {
   if (error) throw error
   changed()
 }
+
+// ---------- notatnik z tekstem utworu i limity miejsc w projekcie ----------
+// W projekcie: 5 arkuszy tekstu i 5 zapisanych masterów; każde kolejne miejsce = 1 BRD Coin, tylko dla tego projektu.
+// Limity pilnuje serwer (wyzwalacze w bazie), aplikacja tylko je pokazuje.
+export interface Note { id: string; project_id: string; title: string; body: string; created_at: string; updated_at: string }
+export type SlotKind = 'notes' | 'masters'
+export interface ProjectLimits { notes: number; masters: number; slotCost: number; noteChars: number }
+export const NOTE_CHARS = 6000
+const BASE_LIMITS = { notes: 5, masters: 5, slot_cost: 1, note_chars: NOTE_CHARS }
+const demoNotesKey = 'brd-demo-notes-v1'
+const demoSlotsKey = 'brd-demo-slots-v1'
+const demoNotes = (): Note[] => { try { return JSON.parse(localStorage.getItem(demoNotesKey) || '[]') } catch { return [] } }
+const demoSlots = (): Record<string, { notes: number; masters: number }> => { try { return JSON.parse(localStorage.getItem(demoSlotsKey) || '{}') } catch { return {} } }
+
+export async function getProjectLimits(projectId: string): Promise<ProjectLimits> {
+  if (DEMO) {
+    const x = demoSlots()[projectId] ?? { notes: 0, masters: 0 }
+    return { notes: BASE_LIMITS.notes + x.notes, masters: BASE_LIMITS.masters + x.masters, slotCost: 1, noteChars: NOTE_CHARS }
+  }
+  const [cfg, slots] = await Promise.all([
+    supabase!.from('app_config').select('value').eq('key', 'project_limits').maybeSingle(),
+    supabase!.from('project_slots').select('extra_notes, extra_masters').eq('project_id', projectId).maybeSingle(),
+  ])
+  const c = { ...BASE_LIMITS, ...((cfg.data?.value as Partial<typeof BASE_LIMITS>) ?? {}) }
+  return { notes: c.notes + (slots.data?.extra_notes ?? 0), masters: c.masters + (slots.data?.extra_masters ?? 0), slotCost: c.slot_cost, noteChars: c.note_chars }
+}
+const SLOT_ERR: Record<string, string> = {
+  insufficient_coins: 'Za mało BRD Coins. Dokup monety w zakładce Konto.',
+  no_subscription: 'Dokupowanie miejsc wymaga aktywnej subskrypcji.',
+  max_slots: 'W tym projekcie dokupiono już maksymalną liczbę miejsc.',
+  limit_notes: 'W tym projekcie nie ma już miejsca na kolejny arkusz. Dokup miejsce za 1 BRD Coin albo usuń stary arkusz.',
+  limit_masters: 'W tym projekcie nie ma już miejsca na kolejny master. Dokup miejsce za 1 BRD Coin albo usuń stary master.',
+}
+export const limitError = (e: unknown): string | null => {
+  const m = (e as { message?: string })?.message ?? ''
+  const k = Object.keys(SLOT_ERR).find((x) => m.includes(x))
+  return k ? SLOT_ERR[k] : null
+}
+export async function buyProjectSlot(projectId: string, kind: SlotKind): Promise<ProjectLimits> {
+  if (DEMO) {
+    const s = load(); if (!s.sub.active) throw new Error(SLOT_ERR.no_subscription)
+    if (s.balance < 1) throw new Error(SLOT_ERR.insufficient_coins)
+    demoCoins(s, -1, 'project_slot'); save(s)
+    const all = demoSlots(); const x = all[projectId] ?? { notes: 0, masters: 0 }; x[kind]++; all[projectId] = x
+    localStorage.setItem(demoSlotsKey, JSON.stringify(all)); changed()
+    return getProjectLimits(projectId)
+  }
+  const { error } = await supabase!.rpc('buy_project_slot', { p_project: projectId, p_kind: kind, p_ref: uid() })
+  if (error) throw new Error(limitError(error) ?? 'Nie udało się dokupić miejsca. Spróbuj ponownie.')
+  changed()
+  return getProjectLimits(projectId)
+}
+
+export async function listNotes(projectId: string): Promise<Note[]> {
+  if (DEMO) return demoNotes().filter((n) => n.project_id === projectId).sort((a, b) => a.created_at.localeCompare(b.created_at))
+  const { data, error } = await supabase!.from('project_notes').select('id, project_id, title, body, created_at, updated_at').eq('project_id', projectId).order('created_at')
+  if (error) throw error
+  return data
+}
+export async function createNote(projectId: string, title: string): Promise<Note> {
+  if (DEMO) {
+    const all = demoNotes(); const lim = await getProjectLimits(projectId)
+    if (all.filter((n) => n.project_id === projectId).length >= lim.notes) throw new Error(SLOT_ERR.limit_notes)
+    const n: Note = { id: uid(), project_id: projectId, title, body: '', created_at: now(), updated_at: now() }
+    all.push(n); localStorage.setItem(demoNotesKey, JSON.stringify(all)); return n
+  }
+  const { data, error } = await supabase!.from('project_notes').insert({ project_id: projectId, title }).select('id, project_id, title, body, created_at, updated_at').single()
+  if (error) throw new Error(limitError(error) ?? errMsg(error))
+  return data
+}
+// Zapis tekstu bez odświeżania ekranów (pisanie nie może przeładowywać notatnika).
+export async function saveNote(id: string, patch: { title?: string; body?: string }) {
+  const p = { ...patch, ...(patch.body != null ? { body: patch.body.slice(0, NOTE_CHARS) } : {}), ...(patch.title != null ? { title: patch.title.slice(0, 60) } : {}) }
+  if (DEMO) { const all = demoNotes(); const n = all.find((x) => x.id === id); if (n) Object.assign(n, p, { updated_at: now() }); localStorage.setItem(demoNotesKey, JSON.stringify(all)); return }
+  const { error } = await supabase!.from('project_notes').update(p).eq('id', id)
+  if (error) throw error
+}
+export async function deleteNote(id: string) {
+  if (DEMO) { localStorage.setItem(demoNotesKey, JSON.stringify(demoNotes().filter((n) => n.id !== id))); return }
+  const { error } = await supabase!.from('project_notes').delete().eq('id', id)
+  if (error) throw error
+}
+const errMsg = (e: unknown) => (e as { message?: string })?.message || 'Coś poszło nie tak'
 
 // ---------- zadania serwera (generowanie bitu, mastering) ----------
 // Treść błędu z Edge Function (FunctionsHttpError trzyma odpowiedź w context).

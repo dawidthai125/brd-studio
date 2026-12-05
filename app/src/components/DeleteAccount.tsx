@@ -1,7 +1,7 @@
 // Usuwanie konta – dostępne z ekranu Konto i z paywalla (Apple 5.1.1(v): bez subskrypcji też trzeba móc usunąć konto).
 import { useState } from 'react'
 import { Trash2 } from 'lucide-react'
-import { deleteAccount, BEAT_GEN } from '../lib/api'
+import { deleteAccount } from '../lib/api'
 import { Sheet, useToast, errText } from './ui'
 
 export default function DeleteAccount({ subActive, compact }: { subActive: boolean; compact?: boolean }) {
@@ -20,7 +20,7 @@ export default function DeleteAccount({ subActive, compact }: { subActive: boole
         : <button className="btn ghost danger block" style={{ marginTop: 10 }} onClick={() => { setText(''); setOpen(true) }}><Trash2 size={18} />Usuń konto</button>}
       <Sheet open={open} onClose={() => setOpen(false)}>
         <h2 style={{ margin: '0 0 8px', fontSize: 20 }}>Usunąć konto na zawsze?</h2>
-        <p className="muted small" style={{ marginTop: 0 }}>Usuniemy wszystkie projekty, nagrania, bity, mastery{BEAT_GEN ? ' i BRD Coins' : ''}. Tego nie da się cofnąć.</p>
+        <p className="muted small" style={{ marginTop: 0 }}>Usuniemy wszystkie projekty, nagrania, bity, mastery i BRD Coins. Tego nie da się cofnąć.</p>
         {subActive && <p className="small" style={{ color: 'var(--warn)' }}>Subskrypcję anuluj osobno w ustawieniach App Store lub Google Play – usunięcie konta jej nie zatrzymuje.</p>}
         <label className="field"><span>Wpisz USUŃ, żeby potwierdzić</span><input className="input" value={text} onChange={(e) => setText(e.target.value)} autoCapitalize="characters" /></label>
         <div className="spacer" />
