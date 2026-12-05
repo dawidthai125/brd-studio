@@ -1,8 +1,11 @@
 // Mastering w aplikacji: barwa + kompresja „klej” + limiter z wyprzedzeniem,
 // normalizacja do docelowej głośności (ITU-R BS.1770 / EBU R128) z kontrolą szczytów rzeczywistych.
 
-export interface MasterResult { buffer: AudioBuffer; lufs: number; truePeak: number; gainDb: number }
-export interface MasterOptions { targetLufs?: number; ceilingDbtp?: number; warmth?: number; air?: number }
+import { adaptiveTone, FIXED_TONE, type MasterTone } from './spectrum'
+
+export interface MasterResult { buffer: AudioBuffer; lufs: number; truePeak: number; gainDb: number; tone: MasterTone }
+// reference: bit – barwa mastera dopasowywana do jego proporcji bas/środek/góra (bez bitu stałe półki).
+export interface MasterOptions { targetLufs?: number; ceilingDbtp?: number; reference?: AudioBuffer | null }
 
 const db = (x: number) => 20 * Math.log10(Math.max(x, 1e-12))
 const lin = (d: number) => Math.pow(10, d / 20)
@@ -76,11 +79,11 @@ export function truePeakDb(chs: Float32Array[]): number {
 }
 
 // ---------- obróbka ----------
-async function toneAndGlue(src: AudioBuffer, o: Required<MasterOptions>): Promise<AudioBuffer> {
+async function toneAndGlue(src: AudioBuffer, o: MasterTone): Promise<AudioBuffer> {
   const c = new OfflineAudioContext(2, src.length, src.sampleRate)
   const s = c.createBufferSource(); s.buffer = src
   const sub = c.createBiquadFilter(); sub.type = 'highpass'; sub.frequency.value = 28; sub.Q.value = 20 * Math.log10(Math.SQRT1_2) /* Q w dB: Butterworth bez rezonansu */
-  const mud = c.createBiquadFilter(); mud.type = 'peaking'; mud.frequency.value = 300; mud.Q.value = 0.9; mud.gain.value = -1.5
+  const mud = c.createBiquadFilter(); mud.type = 'peaking'; mud.frequency.value = 300; mud.Q.value = 0.9; mud.gain.value = o.mud
   const low = c.createBiquadFilter(); low.type = 'lowshelf'; low.frequency.value = 120; low.gain.value = o.warmth
   const high = c.createBiquadFilter(); high.type = 'highshelf'; high.frequency.value = 9000; high.gain.value = o.air
   const glue = c.createDynamicsCompressor()
@@ -145,11 +148,13 @@ export function normalizeLoudness(chs: Float32Array[], sr: number, targetLufs: n
 }
 
 export async function master(src: AudioBuffer, opts: MasterOptions = {}, onStep?: (t: string) => void): Promise<MasterResult> {
-  const o: Required<MasterOptions> = { targetLufs: -14, ceilingDbtp: -1, warmth: 1, air: 1.5, ...opts }
+  const o = { targetLufs: -14, ceilingDbtp: -1, ...opts }
+  onStep?.('Analiza barwy')
+  const tone = o.reference ? adaptiveTone(src, o.reference) : FIXED_TONE
   onStep?.('Barwa i kompresja')
-  const toned = await toneAndGlue(src, o)
+  const toned = await toneAndGlue(src, tone)
   const r = normalizeLoudness([toned.getChannelData(0), toned.getChannelData(1)], toned.sampleRate, o.targetLufs, o.ceilingDbtp, onStep)
   const buffer = new AudioBuffer({ numberOfChannels: 2, length: r.out[0].length, sampleRate: toned.sampleRate })
   r.out.forEach((c, i) => buffer.copyToChannel(c as Float32Array<ArrayBuffer>, i))
-  return { buffer, lufs: Math.round(r.lufs * 10) / 10, truePeak: Math.round(r.tp * 10) / 10, gainDb: Math.round(r.gainDb * 10) / 10 }
+  return { buffer, lufs: Math.round(r.lufs * 10) / 10, truePeak: Math.round(r.tp * 10) / 10, gainDb: Math.round(r.gainDb * 10) / 10, tone }
 }

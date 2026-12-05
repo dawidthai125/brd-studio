@@ -1,5 +1,6 @@
 import { removeBleed } from './bleed'
 import { clipStats, hasClip, isClipped } from './levels'
+import { vocalEq } from './spectrum'
 // Silnik audio w przeglądarce/WebView: odtwarzanie, nagrywanie z bitem, miks i eksport WAV.
 // Nagrywanie: AudioWorklet (WAV bez strat), synchronizacja z bitem co do próbki, kalibracja opóźnienia.
 
@@ -51,12 +52,15 @@ const COMPRESSOR_LOOKAHEAD_S = 0.006
 const dbGain = (c: BaseAudioContext, db: number) => { const g = c.createGain(); g.gain.value = Math.pow(10, db / 20); return g }
 
 // Prosty łańcuch wokalu: filtr dołu, obecność, kompresja. Ten sam online (odsłuch) i offline (eksport).
-function vocalChain(c: BaseAudioContext, input: AudioNode, polish: boolean): AudioNode {
+function vocalChain(c: BaseAudioContext, input: AudioNode, polish: boolean, vocal: AudioBuffer): AudioNode {
   if (!polish) return input
+  const eq = vocalEq(vocal)
   const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 90
-  const pres = c.createBiquadFilter(); pres.type = 'peaking'; pres.frequency.value = 3500; pres.gain.value = 3; pres.Q.value = 0.8
+  // EQ dopasowany do głosu (spectrum.ts): cięcie „buczenia” 250–300 Hz tylko gdy go za dużo, obecność 0…+5 dB zależnie od jasności głosu.
+  const mud = c.createBiquadFilter(); mud.type = 'peaking'; mud.frequency.value = 280; mud.gain.value = eq.mudDb; mud.Q.value = 1
+  const pres = c.createBiquadFilter(); pres.type = 'peaking'; pres.frequency.value = 3500; pres.gain.value = eq.presenceDb; pres.Q.value = 0.8
   const comp = c.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 3.5; comp.attack.value = 0.005; comp.release.value = 0.12
-  input.connect(hp).connect(pres).connect(comp)
+  input.connect(hp).connect(mud).connect(pres).connect(comp)
   // De-esser: podział na pasma Linkwitz-Riley 4. rzędu przy 5,5 kHz (suma płaska), kompresja tylko górnego pasma (syczące „s”, „sz”).
   // Uwaga: w Web Audio Q filtrów lowpass/highpass jest w dB – Butterworth (Q 0,707) to 20·log10(0,707) ≈ −3,01 dB.
   // Z Q.value = 0,707 każdy filtr miał rezonans i suma pasm dawała +7 dB przy 5,5 kHz (pomiar Samsung, raport #15).
@@ -123,7 +127,7 @@ function mixGraph(c: BaseAudioContext, out: AudioNode, beat: AudioBuffer | null,
   if (vocal) {
     const s = c.createBufferSource(); s.buffer = vocal
     const g = c.createGain(); g.gain.value = mix.vocalGain
-    vocalChain(c, s, mix.polish).connect(g).connect(out)
+    vocalChain(c, s, mix.polish, vocal).connect(g).connect(out)
     if (mix.reverb > 0) {
       const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 250
       const cv = c.createConvolver(); cv.normalize = true; cv.buffer = impulse(c)
@@ -151,7 +155,7 @@ export async function vocalAfterChain(vocal: AudioBuffer, polish: boolean): Prom
   if (!polish) return vocal.getChannelData(0)
   const c = new OfflineAudioContext(1, vocal.length, vocal.sampleRate)
   const s = c.createBufferSource(); s.buffer = vocal
-  vocalChain(c, s, true).connect(c.destination); s.start(0)
+  vocalChain(c, s, true, vocal).connect(c.destination); s.start(0)
   return (await c.startRendering()).getChannelData(0)
 }
 
