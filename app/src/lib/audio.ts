@@ -95,11 +95,12 @@ function vocalActivity(v: AudioBuffer): Float32Array {
   let max = 0
   for (let f = 0; f < frames; f++) { let e = 0; const a = f * n, b = Math.min(d.length, a + n); for (let i = a; i < b; i++) e += d[i] * d[i]; rms[f] = Math.sqrt(e / Math.max(1, b - a)); if (rms[f] > max) max = rms[f] }
   const thr = max * 0.1 // −20 dB poniżej najgłośniejszego fragmentu = wokal obecny
-  const act = new Float32Array(frames)
+  // Krzywa dłuższa od nagrania o przytrzymanie i wyjście, żeby bit nie wracał skokowo, gdy nagranie kończy się w trakcie śpiewu.
+  const total = frames + 25, act = new Float32Array(total)
   let hold = 0
-  for (let f = 0; f < frames; f++) { if (rms[f] > thr) hold = 10; act[f] = hold > 0 ? 1 : 0; if (hold > 0) hold-- } // przytrzymanie 200 ms
-  for (let f = 1; f < frames; f++) act[f] = Math.max(act[f], act[f - 1] * 0.8) // wyjście ok. 100 ms
-  for (let f = frames - 2; f >= 0; f--) act[f] = Math.max(act[f], act[f + 1] * 0.6) // wejście ok. 40 ms przed wokalem
+  for (let f = 0; f < total; f++) { if (f < frames && rms[f] > thr) hold = 10; act[f] = hold > 0 ? 1 : 0; if (hold > 0) hold-- } // przytrzymanie 200 ms
+  for (let f = 1; f < total; f++) act[f] = Math.max(act[f], act[f - 1] * 0.8) // wyjście ok. 100 ms
+  for (let f = total - 2; f >= 0; f--) act[f] = Math.max(act[f], act[f + 1] * 0.6) // wejście ok. 40 ms przed wokalem
   duckCache.set(v, act); return act
 }
 // Krzywa dla bitu od sekundy `from` (czas bitu); wokal zaczyna się w czasie bitu `offset`.
