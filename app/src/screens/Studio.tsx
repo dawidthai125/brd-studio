@@ -4,7 +4,7 @@ import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Downloa
 import { getProject, updateProject, deleteProject, listAssets, listCatalog, setProjectBeat, uploadAsset, deleteAsset, assetUrl, BEAT_GEN, type Asset } from '../lib/api'
 import { Player, Recorder, removeBleedOn, setRemoveBleed, calibrateLatency, calibratedLatency, clearCalibration, loadBuffer, peaks, renderMix, toWav, fmtTime, defaultMix, type MixSettings } from '../lib/audio'
 import { master as runMaster } from '../lib/master'
-import { autoVocalGain, mono } from '../lib/levels'
+import { neededVocalGain, tooQuiet, VOCAL_GAIN_MAX, mono } from '../lib/levels'
 import { saveFile } from '../lib/save'
 import { brdTune, estimateKey, keyId, keyName, parseKey, NOTES, type Key } from '../lib/tune'
 import { Sheet, Switch, TopBar, Wave, useData, useToast, errText } from '../components/ui'
@@ -39,27 +39,47 @@ export default function Studio() {
   const masters = useMemo(() => assets?.filter((a) => a.kind === 'master') ?? [], [assets])
   const [mainId, setMainId] = useState<string | null>(() => localStorage.getItem(mainKey(id)))
   const mainTake = takes.find((t) => t.id === mainId) ?? takes[0] ?? null
+  const mainTakeId = useRef<string | null>(null)
+  mainTakeId.current = mainTake?.id ?? null
 
   // bufory audio
   const [beatBuf, setBeatBuf] = useState<AudioBuffer | null>(null)
   const [vocBuf, setVocBuf] = useState<AudioBuffer | null>(null)
   useEffect(() => { setBeatBuf(null); if (beat) assetUrl(beat).then((u) => { if (u) return loadBuffer(u).then(setBeatBuf) }).catch(() => toast('Nie udało się wczytać bitu', true)) }, [beat?.id]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setVocBuf(null); if (mainTake) assetUrl(mainTake).then((u) => { if (u) return loadBuffer(u).then(setVocBuf) }).catch(() => {}) }, [mainTake?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  // vocBufFor: id podejścia, z którego pochodzi vocBuf (po zmianie podejścia stary bufor jest jeszcze przez chwilę w stanie)
+  const vocBufFor = useRef<string | null>(null)
+  useEffect(() => {
+    setVocBuf(null); vocBufFor.current = null
+    const tid = mainTake?.id
+    if (mainTake) assetUrl(mainTake).then((u) => { if (u) return loadBuffer(u).then((b) => { if (tid !== mainTakeId.current) return; vocBufFor.current = tid ?? null; setVocBuf(b) }) }).catch(() => {})
+  }, [mainTake?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const beatPeaks = useMemo(() => (beatBuf ? peaks(beatBuf, 72) : null), [beatBuf])
 
   // miks
   const [mix, setMix] = useState<MixSettings>(() => ({ ...defaultMix, ...JSON.parse(localStorage.getItem(mixKey(id)) || '{}') }))
   useEffect(() => localStorage.setItem(mixKey(id), JSON.stringify(mix)), [id, mix])
   const vocalMix = { ...mix, vocalOffset: mix.vocalOffset - Number(mainTake?.meta.latency ?? 0) }
+  // Ostatni komunikat po zapisie nagrania – auto-balans dokleja się do niego zamiast go zasłonić (np. ostrzeżenie o przesterze).
+  const lastSaveMsg = useRef<{ msg: string; at: number } | null>(null)
   // Auto-balans: przy pierwszym użyciu podejścia ustaw wokal ~3 dB nad bitem (suwak dalej do ręcznej korekty).
   useEffect(() => {
-    if (!vocBuf || !beatBuf || !mainTake) return
+    if (!vocBuf || !beatBuf || !mainTake || vocBufFor.current !== mainTake.id) return // bufor jeszcze z poprzedniego podejścia
     const k = mixKey(id) + '-auto-' + mainTake.id
     if (localStorage.getItem(k)) return
     localStorage.setItem(k, '1')
     const chs = (b: AudioBuffer) => Array.from({ length: b.numberOfChannels }, (_, i) => b.getChannelData(i))
-    const g = autoVocalGain(vocBuf.getChannelData(0), mono(chs(beatBuf)), vocBuf.sampleRate, mix.beatGain, beatBuf.sampleRate)
-    if (g != null && Math.abs(g - mix.vocalGain) >= 0.05) { setMix((m) => ({ ...m, vocalGain: g })); toast('Wyrównałem głośność wokalu do bitu') }
+    const need = neededVocalGain(vocBuf.getChannelData(0), mono(chs(beatBuf)), vocBuf.sampleRate, mix.beatGain, beatBuf.sampleRate)
+    if (need == null) return
+    const g = Math.round(Math.min(VOCAL_GAIN_MAX, Math.max(0.3, need)) * 100) / 100
+    const quiet = tooQuiet(need)
+    const changed = Math.abs(g - mix.vocalGain) >= 0.05
+    if (changed) setMix((m) => ({ ...m, vocalGain: g }))
+    const note = quiet ? 'Nagranie jest bardzo ciche – nawet na maksymalnym suwaku wokal będzie pod bitem. Nagraj bliżej mikrofonu.'
+      : changed ? 'Wyrównałem głośność wokalu do bitu.' : ''
+    if (!note) return
+    const prev = lastSaveMsg.current && performance.now() - lastSaveMsg.current.at < 5000 ? lastSaveMsg.current.msg : ''
+    lastSaveMsg.current = null
+    toast(prev ? `${prev} ${note}` : note, quiet)
   }, [vocBuf, beatBuf, mainTake?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // BRD TUNE: tonacja z opisu bitu, a gdy go brak – z analizy bitu (tylko przy wyraźnym wyniku)
@@ -146,7 +166,9 @@ export default function Studio() {
       const t = await uploadAsset(p.blob, 'take', id, p.meta, 'record')
       setPending(null)
       setMainId(t.id); localStorage.setItem(mainKey(id), t.id)
-      toast(p.left ? 'Nagrywanie zatrzymane, bo wyszedłeś z aplikacji. ' + p.msg : p.msg)
+      const msg = p.left ? 'Nagrywanie zatrzymane, bo wyszedłeś z aplikacji. ' + p.msg : p.msg
+      lastSaveMsg.current = { msg: /[.!?]$/.test(msg) ? msg : msg + '.', at: performance.now() }
+      toast(msg)
     } catch (e) {
       setPending({ ...p, deferred: false })
       toast(`Nie udało się wysłać nagrania (${errText(e)}). Nagranie czeka – możesz zapisać je ponownie.`, true)
@@ -172,7 +194,7 @@ export default function Studio() {
       const p: PendingTake = {
         blob, left: leftApp.current, deferred: false,
         meta: { name: `Podejście ${nextTakeNo(takes)}`, duration: Math.round(buf.duration * 10) / 10, latency, ...(bleed ? { bleed_removed_db: bleed } : {}), ...(clipped ? { clipped: true } : {}) },
-        msg: (bleed ? `Nagranie zapisane. Usunięto bit z mikrofonu (−${bleed} dB).` : 'Nagranie zapisane') + (clipped ? ' Uwaga: w nagraniu jest przester – nagraj ciszej albo odsuń telefon.' : ''),
+        msg: (bleed ? `Nagranie zapisane. Usunięto bit z mikrofonu (−${bleed} dB).` : 'Nagranie zapisane.') + (clipped ? ' Uwaga: w nagraniu jest przester – nagraj ciszej albo odsuń telefon.' : ''),
       }
       // W tle system może odciąć sieć – wyślij dopiero po powrocie do aplikacji (efekt wyżej).
       if (document.hidden) setPending({ ...p, deferred: true }); else await saveTake(p)
