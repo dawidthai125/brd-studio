@@ -53,20 +53,29 @@ export function vocalEq(v: AudioBuffer): VocalEq {
 
 // ---------- master ----------
 // Barwa mastera względem bitu: bit jest gotową, zmiksowaną produkcją, więc jego proporcje bas/środek/góra są celem.
-// Wokal dokłada środka – korygujemy połowę różnicy, w granicach −1,5…+3 dB (bas, góra) i 0…−3 dB (buczenie 250 Hz).
 export interface MasterTone { warmth: number; air: number; mud: number }
 export const FIXED_TONE: MasterTone = { warmth: 1, air: 1.5, mud: -1.5 }
+export interface ToneProfile { low: number; mud: number; high: number; mid: number }
+export function toneProfile(chs: Float32Array[], sr: number): ToneProfile {
+  let x = chs[0]
+  if (chs.length > 1) { x = new Float32Array(chs[0].length); for (let i = 0; i < x.length; i++) x[i] = (chs[0][i] + chs[1][i]) * 0.5 }
+  const mid = bandsDb(x, sr, [500, 1000, 2000])
+  return { low: bandsDb(x, sr, [63, 125]) - mid, mud: bandDb(x, sr, 250) - mid, high: bandsDb(x, sr, [8000, 12500]) - mid, mid }
+}
+const chsOf = (b: AudioBuffer) => Array.from({ length: Math.min(2, b.numberOfChannels) }, (_, i) => b.getChannelData(i))
+export const profileOf = (b: AudioBuffer) => toneProfile(chsOf(b), b.sampleRate)
+// Różnica proporcji (dB): dodatnia = w sygnale brakuje danego pasma względem wzorca.
+export function toneGap(sig: ToneProfile, ref: ToneProfile) { return { low: ref.low - sig.low, mud: ref.mud - sig.mud, high: ref.high - sig.high } }
+export const gapSize = (g: { low: number; mud: number; high: number }) => Math.abs(g.low) + Math.abs(g.mud) + Math.abs(g.high)
+export const TONE_LIMITS = { warmth: [-3, 4], air: [-3, 4], mud: [-4, 1] } as const
+export function clampTone(t: MasterTone): MasterTone {
+  return { warmth: r1(clamp(t.warmth, ...TONE_LIMITS.warmth)), air: r1(clamp(t.air, ...TONE_LIMITS.air)), mud: r1(clamp(t.mud, ...TONE_LIMITS.mud)) }
+}
+// Pierwsze przybliżenie (przed dynamiką): połowa różnicy miks–bit. Właściwą korektę robi pętla w master.ts,
+// mierząc proporcje już po kompresorze i limiterze (pomiar #30: dynamika przesuwa je o 1–3 dB, różnie dla bitów).
 export function adaptiveTone(mix: AudioBuffer, beat: AudioBuffer): MasterTone {
-  const prof = (b: AudioBuffer) => {
-    const x = monoOf(b), sr = b.sampleRate
-    const mid = bandsDb(x, sr, [500, 1000, 2000])
-    return { low: bandsDb(x, sr, [63, 125]) - mid, mud: bandDb(x, sr, 250) - mid, high: bandsDb(x, sr, [8000, 12500]) - mid, mid }
-  }
-  const m = prof(mix), r = prof(beat)
+  const m = profileOf(mix), r = profileOf(beat)
   if (m.mid < -90 || r.mid < -90) return FIXED_TONE
-  return {
-    warmth: r1(clamp((r.low - m.low) * 0.5, -1.5, 3)),
-    air: r1(clamp((r.high - m.high) * 0.5, -1.5, 3)),
-    mud: r1(-clamp((m.mud - r.mud) * 0.5, 0, 3)),
-  }
+  const g = toneGap(m, r)
+  return clampTone({ warmth: g.low * 0.5, air: g.high * 0.5, mud: Math.min(0, g.mud * 0.5) })
 }

@@ -1,14 +1,16 @@
 // Mastering w aplikacji: barwa + kompresja „klej” + limiter z wyprzedzeniem,
 // normalizacja do docelowej głośności (ITU-R BS.1770 / EBU R128) z kontrolą szczytów rzeczywistych.
 
-import { adaptiveTone, FIXED_TONE, type MasterTone } from './spectrum'
+import { adaptiveTone, clampTone, FIXED_TONE, gapSize, profileOf, toneGap, toneProfile, type MasterTone } from './spectrum'
 
-export interface MasterResult { buffer: AudioBuffer; lufs: number; truePeak: number; gainDb: number; tone: MasterTone }
+// toneGap: proporcje bas / 250 Hz / góra bitu minus mastera (dB, 0 = barwa bitu).
+export interface MasterResult { buffer: AudioBuffer; lufs: number; truePeak: number; gainDb: number; tone: MasterTone; toneGap: { low: number; mud: number; high: number } | null }
 // reference: bit – barwa mastera dopasowywana do jego proporcji bas/środek/góra (bez bitu stałe półki).
 export interface MasterOptions { targetLufs?: number; ceilingDbtp?: number; reference?: AudioBuffer | null }
 
 const db = (x: number) => 20 * Math.log10(Math.max(x, 1e-12))
 const lin = (d: number) => Math.pow(10, d / 20)
+const r1 = (x: number) => Math.round(x * 10) / 10 || 0
 
 // ---------- pomiar głośności ----------
 interface Biquad { b0: number; b1: number; b2: number; a1: number; a2: number }
@@ -183,11 +185,27 @@ export function normalizeLoudness(chs: Float32Array[], sr: number, targetLufs: n
 export async function master(src: AudioBuffer, opts: MasterOptions = {}, onStep?: (t: string) => void): Promise<MasterResult> {
   const o = { targetLufs: -14, ceilingDbtp: -1, ...opts }
   onStep?.('Analiza barwy')
+  const ref = o.reference ? profileOf(o.reference) : null
   const tone = o.reference ? adaptiveTone(src, o.reference) : FIXED_TONE
-  onStep?.('Barwa i kompresja')
-  const toned = await toneAndGlue(src, tone)
-  const r = normalizeLoudness([toned.getChannelData(0), toned.getChannelData(1)], toned.sampleRate, o.targetLufs, o.ceilingDbtp, onStep)
-  const buffer = new AudioBuffer({ numberOfChannels: 2, length: r.out[0].length, sampleRate: toned.sampleRate })
+  const pass = async (t: MasterTone) => {
+    onStep?.('Barwa i kompresja')
+    const toned = await toneAndGlue(src, t)
+    const r = normalizeLoudness([toned.getChannelData(0), toned.getChannelData(1)], toned.sampleRate, o.targetLufs, o.ceilingDbtp, onStep)
+    const gap = ref ? toneGap(toneProfile(r.out, toned.sampleRate), ref) : null
+    return { r, sr: toned.sampleRate, tone: t, gap }
+  }
+  // Pętla barwy: mierzymy proporcje gotowego mastera (po kompresorze i limiterze) i poprawiamy półki o różnicę do bitu.
+  // Zostaje przebieg najbliższy bitowi.
+  let best = await pass(tone)
+  for (let i = 0; i < 2 && best.gap && ref && gapSize(best.gap) > 1; i++) {
+    const g = best.gap
+    const t = clampTone({ warmth: best.tone.warmth + g.low * 0.9, air: best.tone.air + g.high * 0.9, mud: best.tone.mud + g.mud * 0.9 })
+    if (t.warmth === best.tone.warmth && t.air === best.tone.air && t.mud === best.tone.mud) break
+    const next = await pass(t)
+    if (gapSize(next.gap!) < gapSize(g)) best = next; else break
+  }
+  const r = best.r
+  const buffer = new AudioBuffer({ numberOfChannels: 2, length: r.out[0].length, sampleRate: best.sr })
   r.out.forEach((c, i) => buffer.copyToChannel(c as Float32Array<ArrayBuffer>, i))
-  return { buffer, lufs: Math.round(r.lufs * 10) / 10, truePeak: Math.round(r.tp * 10) / 10, gainDb: Math.round(r.gainDb * 10) / 10, tone }
+  return { buffer, lufs: Math.round(r.lufs * 10) / 10, truePeak: Math.round(r.tp * 10) / 10, gainDb: Math.round(r.gainDb * 10) / 10, tone: best.tone, toneGap: best.gap && { low: r1(best.gap.low), mud: r1(best.gap.mud), high: r1(best.gap.high) } }
 }

@@ -248,7 +248,7 @@ export default function Studio() {
       const mixBuf = await renderMix(beatBuf, vocal, vocalMix)
       const r = await runMaster(mixBuf, { targetLufs: loud === 'stream' ? -14 : -11, ceilingDbtp: -1, reference: beatBuf }, setMasterStep)
       setMasterStep('Zapisuję')
-      await uploadAsset(toWav(r.buffer), 'master', id, { name: 'Master', lufs: r.lufs, true_peak: r.truePeak, target: loud, tone: r.tone, duration: Math.round(r.buffer.duration) }, 'render')
+      await uploadAsset(toWav(r.buffer), 'master', id, { name: 'Master', lufs: r.lufs, true_peak: r.truePeak, target: loud, tone: r.tone, tone_gap: r.toneGap, duration: Math.round(r.buffer.duration) }, 'render')
       toast(`Master gotowy: ${r.lufs} LUFS`)
       setMixedOnce(true); localStorage.setItem(mixKey(id) + '-done', '1')
     } catch (e) { toast(errText(e), true) } finally { setBusy(null); setMasterStep('') }
