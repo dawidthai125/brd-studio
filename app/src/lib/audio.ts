@@ -1,4 +1,5 @@
 import { removeBleed } from './bleed'
+import { clipStats, hasClip, isClipped } from './levels'
 // Silnik audio w przeglądarce/WebView: odtwarzanie, nagrywanie z bitem, miks i eksport WAV.
 // Nagrywanie: AudioWorklet (WAV bez strat), synchronizacja z bitem co do próbki, kalibracja opóźnienia.
 
@@ -169,6 +170,8 @@ export class Recorder {
   private beatRef: Float32Array | null = null
   latency = 0
   bleedDb = 0 // o ile dB stłumiono bit, który przeniknął z głośnika do mikrofonu (0 = nie było potrzeby)
+  clipAt = 0 // czas (performance.now) ostatniego wykrytego przesteru podczas nagrywania
+  clipped = false // czy w zapisanym nagraniu jest wyraźny przester
 
   async open() { await this.cap.open() }
 
@@ -176,6 +179,7 @@ export class Recorder {
     if (!this.cap.analyser) return 0
     const d = new Float32Array(this.cap.analyser.fftSize)
     this.cap.analyser.getFloatTimeDomainData(d)
+    if (hasClip(d)) this.clipAt = performance.now()
     let s = 0; for (const v of d) s += v * v
     return Math.min(1, Math.sqrt(s / d.length) * 4)
   }
@@ -203,6 +207,7 @@ export class Recorder {
     let pcm = await this.cap.stop(this.t0Frame)
     const c = audioCtx()
     this.bleedDb = 0
+    this.clipped = isClipped(clipStats(pcm)) // przed usuwaniem bitu: liczy się to, co wpadło do mikrofonu
     if (removeBleedOn() && this.beatRef && pcm.length > c.sampleRate) {
       await new Promise((r) => setTimeout(r, 30)) // pozwól odświeżyć ekran („Czyszczę…”)
       const r = removeBleed(pcm, this.beatRef, c.sampleRate)

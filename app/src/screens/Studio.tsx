@@ -4,6 +4,7 @@ import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Downloa
 import { getProject, updateProject, deleteProject, listAssets, listCatalog, setProjectBeat, uploadAsset, deleteAsset, assetUrl, BEAT_GEN, type Asset } from '../lib/api'
 import { Player, Recorder, removeBleedOn, setRemoveBleed, calibrateLatency, calibratedLatency, clearCalibration, loadBuffer, peaks, renderMix, toWav, fmtTime, defaultMix, type MixSettings } from '../lib/audio'
 import { master as runMaster } from '../lib/master'
+import { autoVocalGain, mono } from '../lib/levels'
 import { saveFile } from '../lib/save'
 import { brdTune, estimateKey, keyId, keyName, parseKey, NOTES, type Key } from '../lib/tune'
 import { Sheet, Switch, TopBar, Wave, useData, useToast, errText } from '../components/ui'
@@ -50,6 +51,16 @@ export default function Studio() {
   const [mix, setMix] = useState<MixSettings>(() => ({ ...defaultMix, ...JSON.parse(localStorage.getItem(mixKey(id)) || '{}') }))
   useEffect(() => localStorage.setItem(mixKey(id), JSON.stringify(mix)), [id, mix])
   const vocalMix = { ...mix, vocalOffset: mix.vocalOffset - Number(mainTake?.meta.latency ?? 0) }
+  // Auto-balans: przy pierwszym użyciu podejścia ustaw wokal ~3 dB nad bitem (suwak dalej do ręcznej korekty).
+  useEffect(() => {
+    if (!vocBuf || !beatBuf || !mainTake) return
+    const k = mixKey(id) + '-auto-' + mainTake.id
+    if (localStorage.getItem(k)) return
+    localStorage.setItem(k, '1')
+    const chs = (b: AudioBuffer) => Array.from({ length: b.numberOfChannels }, (_, i) => b.getChannelData(i))
+    const g = autoVocalGain(vocBuf.getChannelData(0), mono(chs(beatBuf)), vocBuf.sampleRate, mix.beatGain, beatBuf.sampleRate)
+    if (g != null && Math.abs(g - mix.vocalGain) >= 0.05) { setMix((m) => ({ ...m, vocalGain: g })); toast('Wyrównałem głośność wokalu do bitu') }
+  }, [vocBuf, beatBuf, mainTake?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // BRD TUNE: tonacja z opisu bitu, a gdy go brak – z analizy bitu (tylko przy wyraźnym wyniku)
   const [beatKey, setBeatKey] = useState<{ key: Key | null; from: 'opis' | 'analiza' | 'brak' } | null>(null)
@@ -97,10 +108,11 @@ export default function Studio() {
   const [bleedOn, setBleedOn] = useState(removeBleedOn)
   const [recT, setRecT] = useState(0)
   const [level, setLevel] = useState(0)
+  const [tooLoud, setTooLoud] = useState(false)
   useEffect(() => {
     if (recState !== 'on') return
     const t0 = performance.now(); let raf = 0
-    const tick = () => { setRecT((performance.now() - t0) / 1000); setLevel(rec.current?.level() ?? 0); raf = requestAnimationFrame(tick) }
+    const tick = () => { setRecT((performance.now() - t0) / 1000); setLevel(rec.current?.level() ?? 0); setTooLoud(performance.now() - (rec.current?.clipAt ?? -1e9) < 1500); raf = requestAnimationFrame(tick) }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
   }, [recState])
@@ -154,17 +166,17 @@ export default function Studio() {
     setRecState('saving')
     try {
       const blob = await rec.current.stop()
-      const latency = rec.current.latency, bleed = rec.current.bleedDb
+      const latency = rec.current.latency, bleed = rec.current.bleedDb, clipped = rec.current.clipped
       rec.current.close()
       const buf = await loadBuffer(blob)
       const p: PendingTake = {
         blob, left: leftApp.current, deferred: false,
-        meta: { name: `Podejście ${nextTakeNo(takes)}`, duration: Math.round(buf.duration * 10) / 10, latency, ...(bleed ? { bleed_removed_db: bleed } : {}) },
-        msg: bleed ? `Nagranie zapisane. Usunięto bit z mikrofonu (−${bleed} dB).` : 'Nagranie zapisane',
+        meta: { name: `Podejście ${nextTakeNo(takes)}`, duration: Math.round(buf.duration * 10) / 10, latency, ...(bleed ? { bleed_removed_db: bleed } : {}), ...(clipped ? { clipped: true } : {}) },
+        msg: (bleed ? `Nagranie zapisane. Usunięto bit z mikrofonu (−${bleed} dB).` : 'Nagranie zapisane') + (clipped ? ' Uwaga: w nagraniu jest przester – nagraj ciszej albo odsuń telefon.' : ''),
       }
       // W tle system może odciąć sieć – wyślij dopiero po powrocie do aplikacji (efekt wyżej).
       if (document.hidden) setPending({ ...p, deferred: true }); else await saveTake(p)
-    } catch (e) { toast(errText(e), true) } finally { setRecState('idle'); setRecT(0); setLevel(0); leftApp.current = false }
+    } catch (e) { toast(errText(e), true) } finally { setRecState('idle'); setRecT(0); setLevel(0); setTooLoud(false); leftApp.current = false }
   }
 
   // kalibracja opóźnienia (głośnik → mikrofon)
@@ -270,7 +282,8 @@ export default function Studio() {
             <span className="core" />
           </button>
           <div className="timer">{recState === 'saving' ? (bleedOn && beatBuf ? 'Czyszczę i zapisuję…' : 'Zapisuję…') : fmtTime(recT)}</div>
-          <div className="meter"><div style={{ width: `${level * 100}%` }} /></div>
+          <div className="meter"><div style={{ width: `${level * 100}%`, ...(tooLoud ? { background: '#FF5A5A' } : {}) }} /></div>
+          {tooLoud && <div className="small" style={{ color: '#FF5A5A', fontWeight: 700, marginTop: 6 }}>Za głośno – odsuń telefon albo nagraj ciszej</div>}
         </div>
         <div className="row small" style={{ marginTop: 10 }}><span className="grow"><b>Usuń bit z mikrofonu</b><br /><span className="muted">Gdy nagrywasz bez słuchawek, odejmuje bit, który wpadł do nagrania.</span></span>
           <Switch on={bleedOn} onChange={(v) => { setBleedOn(v); setRemoveBleed(v) }} /></div>
@@ -286,7 +299,7 @@ export default function Studio() {
             <button className="icon-btn" onClick={() => { setMainId(t.id); localStorage.setItem(mainKey(id), t.id) }} aria-label="Wybierz jako główne">
               <Star size={18} fill={t.id === mainTake?.id ? '#FFC24D' : 'none'} color={t.id === mainTake?.id ? '#FFC24D' : 'currentColor'} />
             </button>
-            <div className="grow"><div className="item-title small">{(t.meta.name as string) ?? 'Podejście'}</div><div className="item-sub">{fmtTime(Number(t.duration_s ?? 0))}{t.id === mainTake?.id ? ' · w miksie' : ''}</div></div>
+            <div className="grow"><div className="item-title small">{(t.meta.name as string) ?? 'Podejście'}</div><div className="item-sub">{fmtTime(Number(t.duration_s ?? 0))}{t.id === mainTake?.id ? ' · w miksie' : ''}{t.meta.clipped ? ' · przester' : ''}</div></div>
             <button className="icon-btn" onClick={async () => { if (confirm('Usunąć to podejście?')) await deleteAsset(t) }} aria-label="Usuń"><Trash2 size={18} /></button>
           </div>
         ))}
