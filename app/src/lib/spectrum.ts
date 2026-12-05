@@ -30,18 +30,19 @@ export function monoOf(b: AudioBuffer): Float32Array {
 }
 
 // ---------- wokal ----------
-// Poziomy pasm względem pasma 1 kHz dla typowego wokalu (szacunek na podstawie uśrednionego widma mowy/śpiewu;
-// do potwierdzenia pomiarami na prawdziwych nagraniach z telefonu).
-export const VOCAL_REF = { mud: 4, presence: -9 }
+// Poziomy pasm względem środka (suma pasm 500 Hz, 1 kHz, 2 kHz) dla typowego wokalu – szacunek.
+// Odnośnik szeroki, bo pojedyncze pasmo 1 kHz bywa dziurą: mikrofon Samsunga S23 Ultra ma ok. −10 dB przy 0,8–1,25 kHz
+// i szczyt przy 4 kHz (prawdziwe nagrania, raport #15) – przy odnośniku 1 kHz każdy głos dostawał max cięcia i 0 obecności.
+export const VOCAL_REF = { mud: -1, presence: -14 }
 export interface VocalEq { mudDb: number; presenceDb: number }
 const vocalCache = new WeakMap<AudioBuffer, VocalEq>()
 
 // „Buczenie” (pasmo 250 Hz) tniemy tylko, gdy jest go więcej niż w typowym wokalu (do −4 dB).
-// Obecność (3,5 kHz): typowy głos dostaje +3 dB jak dotąd, głos matowy więcej (do +5), jasny mniej (do 0).
+// Obecność (3,5 kHz): typowy głos dostaje +3 dB, głos matowy więcej (do +5), jasny mniej (do 0).
 export function vocalEq(v: AudioBuffer): VocalEq {
   const hit = vocalCache.get(v); if (hit) return hit
   const x = v.getChannelData(0), sr = v.sampleRate
-  const ref = bandDb(x, sr, 1000)
+  const ref = bandsDb(x, sr, [500, 1000, 2000])
   let eq: VocalEq = { mudDb: 0, presenceDb: 3 }
   if (ref > -90) {
     const mud = bandDb(x, sr, 250) - ref
@@ -71,6 +72,7 @@ export const TONE_LIMITS = { warmth: [-3, 4], air: [-3, 4], mud: [-4, 1] } as co
 export function clampTone(t: MasterTone): MasterTone {
   return { warmth: r1(clamp(t.warmth, ...TONE_LIMITS.warmth)), air: r1(clamp(t.air, ...TONE_LIMITS.air)), mud: r1(clamp(t.mud, ...TONE_LIMITS.mud)) }
 }
+export const NEUTRAL_TONE: MasterTone = { warmth: 0, air: 0, mud: 0 }
 // Pierwsze przybliżenie (przed dynamiką): połowa różnicy miks–bit. Właściwą korektę robi pętla w master.ts,
 // mierząc proporcje już po kompresorze i limiterze (pomiar #30: dynamika przesuwa je o 1–3 dB, różnie dla bitów).
 export function adaptiveTone(mix: AudioBuffer, beat: AudioBuffer): MasterTone {

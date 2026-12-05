@@ -1,9 +1,9 @@
 // Mastering w aplikacji: barwa + kompresja „klej” + limiter z wyprzedzeniem,
 // normalizacja do docelowej głośności (ITU-R BS.1770 / EBU R128) z kontrolą szczytów rzeczywistych.
 
-import { adaptiveTone, clampTone, FIXED_TONE, gapSize, profileOf, toneGap, toneProfile, type MasterTone } from './spectrum'
+import { adaptiveTone, clampTone, FIXED_TONE, NEUTRAL_TONE, gapSize, toneGap, toneProfile, type MasterTone } from './spectrum'
 
-// toneGap: proporcje bas / 250 Hz / góra bitu minus mastera (dB, 0 = barwa bitu).
+// toneGap: proporcje bas / 250 Hz / góra bitu (po tym samym kompresorze i limiterze) minus mastera (dB, 0 = barwa bitu).
 export interface MasterResult { buffer: AudioBuffer; lufs: number; truePeak: number; gainDb: number; tone: MasterTone; toneGap: { low: number; mud: number; high: number } | null }
 // reference: bit – barwa mastera dopasowywana do jego proporcji bas/środek/góra (bez bitu stałe półki).
 export interface MasterOptions { targetLufs?: number; ceilingDbtp?: number; reference?: AudioBuffer | null }
@@ -157,7 +157,8 @@ function limit(chs: Float32Array[], tpEnv: Float32Array, sr: number, gain: numbe
 
 // Dobór wzmocnienia przed limiterem metodą siecznych: limiter „zjada” część wzmocnienia,
 // więc każdy przebieg uczy się, ile LUFS daje 1 dB wzmocnienia.
-export function normalizeLoudness(chs: Float32Array[], sr: number, targetLufs: number, ceilingDbtp: number, onStep?: (t: string) => void) {
+const tick = () => new Promise<void>((r) => setTimeout(r, 0)) // oddaj wątek, żeby napis postępu się odświeżył
+export async function normalizeLoudness(chs: Float32Array[], sr: number, targetLufs: number, ceilingDbtp: number, onStep?: (t: string) => void) {
   const l0 = integratedLufs(chs, sr)
   const tpEnv = truePeakEnvelope(chs)
   let gainDb = Math.min(24, targetLufs - l0)
@@ -165,7 +166,7 @@ export function normalizeLoudness(chs: Float32Array[], sr: number, targetLufs: n
   let prev: [number, number] | null = null
   let best: { out: Float32Array[]; lufs: number; tp: number; gainDb: number } | null = null
   for (let pass = 0; pass < 8; pass++) {
-    onStep?.(`Limiter ${pass + 1}`)
+    onStep?.(`Limiter ${pass + 1}`); await tick()
     const out = limit(chs, tpEnv, sr, lin(gainDb), ceiling)
     const lufs = integratedLufs(out, sr)
     const tp = truePeakDb(out)
@@ -184,24 +185,26 @@ export function normalizeLoudness(chs: Float32Array[], sr: number, targetLufs: n
 
 export async function master(src: AudioBuffer, opts: MasterOptions = {}, onStep?: (t: string) => void): Promise<MasterResult> {
   const o = { targetLufs: -14, ceilingDbtp: -1, ...opts }
-  onStep?.('Analiza barwy')
-  const ref = o.reference ? profileOf(o.reference) : null
+  onStep?.('Analiza barwy'); await tick()
   const tone = o.reference ? adaptiveTone(src, o.reference) : FIXED_TONE
-  const pass = async (t: MasterTone) => {
-    onStep?.('Barwa i kompresja')
-    const toned = await toneAndGlue(src, t)
-    const r = normalizeLoudness([toned.getChannelData(0), toned.getChannelData(1)], toned.sampleRate, o.targetLufs, o.ceilingDbtp, onStep)
-    const gap = ref ? toneGap(toneProfile(r.out, toned.sampleRate), ref) : null
-    return { r, sr: toned.sampleRate, tone: t, gap }
+  const pass = async (from: AudioBuffer, t: MasterTone) => {
+    onStep?.('Barwa i kompresja'); await tick()
+    const toned = await toneAndGlue(from, t)
+    const r = await normalizeLoudness([toned.getChannelData(0), toned.getChannelData(1)], toned.sampleRate, o.targetLufs, o.ceilingDbtp, onStep)
+    return { r, sr: toned.sampleRate, tone: t, prof: toneProfile(r.out, toned.sampleRate) }
   }
+  // Wzorzec: bit przepuszczony przez ten sam kompresor i limiter do tej samej głośności (bez półek). Różnica mierzy wtedy
+  // tylko wpływ wokalu – nie skutek głośności (Klub), którego EQ nie naprawi (test #33: półki na granicach, góra 3,6 dB od bitu).
+  const ref = o.reference ? (await pass(o.reference, NEUTRAL_TONE)).prof : null
+  const run = async (t: MasterTone) => { const p = await pass(src, t); return { ...p, gap: ref ? toneGap(p.prof, ref) : null } }
   // Pętla barwy: mierzymy proporcje gotowego mastera (po kompresorze i limiterze) i poprawiamy półki o różnicę do bitu.
   // Zostaje przebieg najbliższy bitowi.
-  let best = await pass(tone)
+  let best = await run(tone)
   for (let i = 0; i < 2 && best.gap && ref && gapSize(best.gap) > 1; i++) {
     const g = best.gap
     const t = clampTone({ warmth: best.tone.warmth + g.low * 0.9, air: best.tone.air + g.high * 0.9, mud: best.tone.mud + g.mud * 0.9 })
     if (t.warmth === best.tone.warmth && t.air === best.tone.air && t.mud === best.tone.mud) break
-    const next = await pass(t)
+    const next = await run(t)
     if (gapSize(next.gap!) < gapSize(g)) best = next; else break
   }
   const r = best.r
