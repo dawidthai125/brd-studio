@@ -4,7 +4,7 @@ import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Downloa
 import { getProject, updateProject, deleteProject, listAssets, listCatalog, setProjectBeat, uploadAsset, deleteAsset, assetUrl, BEAT_GEN, type Asset } from '../lib/api'
 import { Player, Recorder, removeBleedOn, setRemoveBleed, calibrateLatency, calibratedLatency, clearCalibration, loadBuffer, peaks, renderMix, toWav, fmtTime, defaultMix, type MixSettings } from '../lib/audio'
 import { master as runMaster } from '../lib/master'
-import { neededVocalGain, tooQuiet, VOCAL_GAIN_MAX, mono, fitPeak } from '../lib/levels'
+import { neededVocalGain, POLISH_GAIN_DB, tooQuiet, VOCAL_GAIN_MAX, mono, fitPeak } from '../lib/levels'
 import { saveFile } from '../lib/save'
 import { brdTune, estimateKey, keyId, keyName, parseKey, NOTES, type Key } from '../lib/tune'
 import { Sheet, Switch, TopBar, Wave, useData, useToast, errText } from '../components/ui'
@@ -68,7 +68,8 @@ export default function Studio() {
     if (localStorage.getItem(k)) return
     localStorage.setItem(k, '1')
     const chs = (b: AudioBuffer) => Array.from({ length: b.numberOfChannels }, (_, i) => b.getChannelData(i))
-    const need = neededVocalGain(vocBuf.getChannelData(0), mono(chs(beatBuf)), vocBuf.sampleRate, mix.beatGain, beatBuf.sampleRate)
+    const raw = neededVocalGain(vocBuf.getChannelData(0), mono(chs(beatBuf)), vocBuf.sampleRate, mix.beatGain, beatBuf.sampleRate)
+    const need = raw == null ? null : mix.polish ? raw / Math.pow(10, POLISH_GAIN_DB / 20) : raw
     if (need == null) return
     const g = Math.round(Math.min(VOCAL_GAIN_MAX, Math.max(0.3, need)) * 100) / 100
     const quiet = tooQuiet(need)

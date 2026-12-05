@@ -62,15 +62,19 @@ export class Player {
     this.stop()
     const c = audioCtx()
     const t = c.currentTime + 0.05
+    // Ogranicznik na wyjściu odsłuchu: głośny wokal + bit nie przesterują głośnika (eksport ma osobne ściszenie, fitPeak).
+    const out = c.createDynamicsCompressor()
+    out.threshold.value = -1; out.knee.value = 0; out.ratio.value = 20; out.attack.value = 0.002; out.release.value = 0.1
+    out.connect(c.destination)
     if (beat) {
       const s = c.createBufferSource(); s.buffer = beat
       const g = c.createGain(); g.gain.value = mix.beatGain
-      s.connect(g).connect(c.destination); s.start(t, from); this.nodes.push(s)
+      s.connect(g).connect(out); s.start(t, from); this.nodes.push(s)
     }
     if (vocal) {
       const s = c.createBufferSource(); s.buffer = vocal
       const g = c.createGain(); g.gain.value = mix.vocalGain
-      vocalChain(c, s, mix.polish).connect(g).connect(c.destination)
+      vocalChain(c, s, mix.polish).connect(g).connect(out)
       const vStart = from - mix.vocalOffset
       if (vStart >= 0) s.start(t, vStart); else s.start(t - vStart, 0)
       this.nodes.push(s)
