@@ -60,6 +60,15 @@ function safetyClip(c: BaseAudioContext): WaveShaperNode {
   return ws
 }
 
+// Wokal po łańcuchu „Wygładzenia” (offline) – do pomiaru głośności. Suwak działa za łańcuchem, więc pomiar jest dokładny.
+export async function vocalAfterChain(vocal: AudioBuffer, polish: boolean): Promise<Float32Array> {
+  if (!polish) return vocal.getChannelData(0)
+  const c = new OfflineAudioContext(1, vocal.length, vocal.sampleRate)
+  const s = c.createBufferSource(); s.buffer = vocal
+  vocalChain(c, s, true).connect(c.destination); s.start(0)
+  return (await c.startRendering()).getChannelData(0)
+}
+
 export class Player {
   private nodes: AudioScheduledSourceNode[] = []
   private startedAt = 0

@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Download, Wand2, Loader2, MoreHorizontal, Pencil, Music2, Disc3 } from 'lucide-react'
 import { getProject, updateProject, deleteProject, listAssets, listCatalog, setProjectBeat, uploadAsset, deleteAsset, assetUrl, BEAT_GEN, type Asset } from '../lib/api'
-import { Player, Recorder, removeBleedOn, setRemoveBleed, calibrateLatency, calibratedLatency, clearCalibration, loadBuffer, peaks, renderMix, toWav, fmtTime, defaultMix, type MixSettings } from '../lib/audio'
+import { Player, Recorder, removeBleedOn, setRemoveBleed, calibrateLatency, calibratedLatency, clearCalibration, loadBuffer, vocalAfterChain, peaks, renderMix, toWav, fmtTime, defaultMix, type MixSettings } from '../lib/audio'
 import { master as runMaster } from '../lib/master'
-import { neededVocalGain, POLISH_GAIN_DB, tooQuiet, VOCAL_GAIN_MAX, mono, fitPeak } from '../lib/levels'
+import { neededVocalGain, tooQuiet, VOCAL_GAIN_MAX, mono, fitPeak } from '../lib/levels'
 import { saveFile } from '../lib/save'
 import { brdTune, estimateKey, keyId, keyName, parseKey, NOTES, type Key } from '../lib/tune'
 import { Sheet, Switch, TopBar, Wave, useData, useToast, errText } from '../components/ui'
@@ -68,8 +68,11 @@ export default function Studio() {
     if (localStorage.getItem(k)) return
     localStorage.setItem(k, '1')
     const chs = (b: AudioBuffer) => Array.from({ length: b.numberOfChannels }, (_, i) => b.getChannelData(i))
-    const raw = neededVocalGain(vocBuf.getChannelData(0), mono(chs(beatBuf)), vocBuf.sampleRate, mix.beatGain, beatBuf.sampleRate)
-    const need = raw == null ? null : mix.polish ? raw / Math.pow(10, POLISH_GAIN_DB / 20) : raw
+    const tid = mainTake.id
+    void vocalAfterChain(vocBuf, mix.polish).then((v) => {
+    if (tid !== mainTakeId.current) return
+    // mierzone po „Wygładzeniu” (kompresor działa różnie zależnie od głosu – stała poprawka nie wystarczała)
+    const need = neededVocalGain(v, mono(chs(beatBuf)), vocBuf.sampleRate, mix.beatGain, beatBuf.sampleRate)
     if (need == null) return
     const g = Math.round(Math.min(VOCAL_GAIN_MAX, Math.max(0.3, need)) * 100) / 100
     const quiet = tooQuiet(need)
@@ -81,6 +84,7 @@ export default function Studio() {
     const prev = lastSaveMsg.current && performance.now() - lastSaveMsg.current.at < 5000 ? lastSaveMsg.current.msg : ''
     lastSaveMsg.current = null
     toast(prev ? `${prev} ${note}` : note, quiet)
+    }).catch(() => {})
   }, [vocBuf, beatBuf, mainTake?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // BRD TUNE: tonacja z opisu bitu, a gdy go brak – z analizy bitu (tylko przy wyraźnym wyniku)
