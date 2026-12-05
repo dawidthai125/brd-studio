@@ -163,3 +163,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 24px;
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .demo-banner { font-size: 12px; font-weight: 700; color: var(--warn); background: rgba(255, 194, 77, .1); border: 1px solid rgba(255, 194, 77, .25); border-radius: 12px; padding: 8px 12px; margin-bottom: 12px; }
+
+/* Tablety (iPad, Android, wewnętrzny ekran składaków): większy interfejs zamiast wąskiej kolumny telefonu. */
+@media (min-width: 768px) and (min-height: 700px) { body { zoom: 1.2; } }
+@media (min-width: 1000px) and (min-height: 900px) { body { zoom: 1.4; } }
