@@ -94,13 +94,36 @@ async function toneAndGlue(src: AudioBuffer, o: MasterTone): Promise<AudioBuffer
   return c.startRendering()
 }
 
-// Limiter z wyprzedzeniem 5 ms: wspólna obwiednia dla kanałów, natychmiastowy atak, płynne puszczanie.
-function limit(chs: Float32Array[], sr: number, gain: number, ceiling: number): Float32Array[] {
+// Obwiednia szczytu rzeczywistego wejścia: dla każdej próbki największa wartość z próbki i punktów międzypróbkowych
+// (te same współczynniki co truePeakDb), wspólna dla kanałów. Liczona raz – wzmocnienie jest liniowe.
+// Bez tego limiter pilnował tylko próbek, a szczyty międzypróbkowe (np. z bitu MP3) wymuszały obniżenie progu
+// dla całego utworu nawet do −3 dBFS: przy −11 LUFS wzmocnienie dochodziło do +24 dB przy średnio 16 dB ściszania.
+function truePeakEnvelope(chs: Float32Array[]): Float32Array {
+  const n = chs[0].length, e = new Float32Array(n)
+  for (const c of chs) {
+    for (let i = 0; i < n; i++) {
+      let p = Math.abs(c[i])
+      for (let q = 1; q < TP_TAPS.length; q++) {
+        const taps = TP_TAPS[q]; let v = 0
+        for (let k = 0; k < taps.length; k++) { const j = i - k + taps.length / 2; if (j >= 0 && j < n) v += taps[k] * c[j] }
+        if (Math.abs(v) > p) p = Math.abs(v)
+      }
+      // punkt międzypróbkowy leży między i a i+1 – liczy się dla obu
+      if (p > e[i]) e[i] = p
+      if (i + 1 < n && p > e[i + 1]) e[i + 1] = p
+    }
+  }
+  return e
+}
+
+// Limiter z wyprzedzeniem 5 ms na obwiedni szczytu rzeczywistego: wspólne wzmocnienie dla kanałów, atak jako rampa 5 ms
+// kończąca się na szczycie (skok wzmocnienia sam tworzy szczyty międzypróbkowe), płynne puszczanie.
+function limit(chs: Float32Array[], tpEnv: Float32Array, sr: number, gain: number, ceiling: number): Float32Array[] {
   const n = chs[0].length, look = Math.round(0.005 * sr)
   const rel = Math.exp(-1 / (0.08 * sr))
   const need = new Float32Array(n)
   for (let i = 0; i < n; i++) {
-    let p = 0; for (const c of chs) p = Math.max(p, Math.abs(c[i] * gain))
+    const p = tpEnv[i] * gain
     need[i] = p > ceiling ? ceiling / p : 1
   }
   // minimum w oknie wyprzedzenia (kolejka monotoniczna)
@@ -111,12 +134,21 @@ function limit(chs: Float32Array[], sr: number, gain: number, ceiling: number): 
     while (dq[0] > i + look) dq.shift()
     minAhead[i] = need[dq[0]]
   }
-  const out = chs.map(() => new Float32Array(n))
+  // obwiednia: natychmiastowe zejście do minimum z okna, płynne puszczanie
+  const env = new Float32Array(n)
   let g = 1
   for (let i = 0; i < n; i++) {
     const t = minAhead[i]
     g = t < g ? t : t - (t - g) * rel
-    for (let c = 0; c < chs.length; c++) out[c][i] = Math.max(-ceiling, Math.min(ceiling, chs[c][i] * gain * g))
+    env[i] = g
+  }
+  // średnia z ostatnich look+1 wartości: każda z nich widziała szczyt w swoim oknie, więc średnia na szczycie ≤ need
+  const out = chs.map(() => new Float32Array(n)), L = look + 1
+  let acc = 0
+  for (let i = 0; i < n; i++) {
+    acc += env[i]; if (i >= L) acc -= env[i - L]
+    const gs = acc / Math.min(i + 1, L)
+    for (let c = 0; c < chs.length; c++) out[c][i] = Math.max(-ceiling, Math.min(ceiling, chs[c][i] * gain * gs))
   }
   return out
 }
@@ -125,13 +157,14 @@ function limit(chs: Float32Array[], sr: number, gain: number, ceiling: number): 
 // więc każdy przebieg uczy się, ile LUFS daje 1 dB wzmocnienia.
 export function normalizeLoudness(chs: Float32Array[], sr: number, targetLufs: number, ceilingDbtp: number, onStep?: (t: string) => void) {
   const l0 = integratedLufs(chs, sr)
+  const tpEnv = truePeakEnvelope(chs)
   let gainDb = Math.min(24, targetLufs - l0)
   let ceiling = lin(ceilingDbtp - 0.4)
   let prev: [number, number] | null = null
   let best: { out: Float32Array[]; lufs: number; tp: number; gainDb: number } | null = null
   for (let pass = 0; pass < 8; pass++) {
     onStep?.(`Limiter ${pass + 1}`)
-    const out = limit(chs, sr, lin(gainDb), ceiling)
+    const out = limit(chs, tpEnv, sr, lin(gainDb), ceiling)
     const lufs = integratedLufs(out, sr)
     const tp = truePeakDb(out)
     const tpOk = tp <= ceilingDbtp
@@ -143,7 +176,7 @@ export function normalizeLoudness(chs: Float32Array[], sr: number, targetLufs: n
     prev = [gainDb, lufs]
     gainDb = Math.min(24, gainDb + Math.max(-8, Math.min(8, (targetLufs - lufs) / slope)))
   }
-  if (!best) { const out = limit(chs, sr, lin(gainDb), ceiling * 0.8); best = { out, lufs: integratedLufs(out, sr), tp: truePeakDb(out), gainDb } }
+  if (!best) { const out = limit(chs, tpEnv, sr, lin(gainDb), ceiling * 0.8); best = { out, lufs: integratedLufs(out, sr), tp: truePeakDb(out), gainDb } }
   return best
 }
 
