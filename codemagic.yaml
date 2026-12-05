@@ -15,7 +15,7 @@ workflows:
         distribution_type: app_store
         bundle_identifier: pl.brdstudio.app
       node: 24
-      xcode: latest
+      xcode: 27.2  # iPhone Duo wymaga min. Xcode 27.1 (iOS 27.1 SDK); stała wersja, nie „latest” (beta)
       vars:
         XCODE_PROJECT: app/ios/App/App.xcodeproj
         XCODE_SCHEME: App
