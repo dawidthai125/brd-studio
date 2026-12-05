@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Crown, LogOut, Shield, FileText, Trash2, ChevronRight, Plus, Minus } from 'lucide-react'
-import { getSubscription, getBalance, getLedger, getPacks, buyPack, signOut, currentUser, demoFirstPayment, deleteAccount, restorePurchases, BEAT_GEN, type CoinPack } from '../lib/api'
+import { getSubscription, getBalance, getLedger, getPacks, buyPack, signOut, currentUser, demoFirstPayment, restorePurchases, BEAT_GEN, type CoinPack } from '../lib/api'
 import { DEMO } from '../lib/supabase'
 import { manageSubscription, NATIVE, PurchaseCancelled } from '../lib/store'
+import DeleteAccount from '../components/DeleteAccount'
 import { DemoBanner, Sheet, TopBar, useData, useToast, errText } from '../components/ui'
 
 const REASONS: Record<string, string> = {
@@ -20,12 +21,6 @@ export default function Account() {
   const [ledger] = useData(getLedger)
   const [packs] = useData(getPacks)
   const [busy, setBusy] = useState<string | null>(null)
-  const [delOpen, setDelOpen] = useState(false)
-  const [delText, setDelText] = useState('')
-  const doDelete = async () => {
-    setBusy('delete')
-    try { await deleteAccount() } catch (e) { toast(errText(e), true) } finally { setBusy(null) }
-  }
 
   const buy = async (p: CoinPack) => {
     setBusy(p.product_id)
@@ -112,18 +107,9 @@ export default function Account() {
         ))}
         <button className="row" style={{ padding: 16, width: '100%' }} onClick={() => void signOut()}><LogOut size={20} color="var(--muted)" /><span className="grow" style={{ textAlign: 'left' }}>Wyloguj</span></button>
       </div>
-      <button className="btn ghost danger block" style={{ marginTop: 10 }} onClick={() => { setDelText(''); setDelOpen(true) }}><Trash2 size={18} />Usuń konto</button>
+      <DeleteAccount subActive={!!sub?.active} />
       <p className="center small dim">{user?.email ?? ''} · wersja 0.1</p>
 
-      <Sheet open={delOpen} onClose={() => setDelOpen(false)}>
-        <h2 style={{ margin: '0 0 8px', fontSize: 20 }}>Usunąć konto na zawsze?</h2>
-        <p className="muted small" style={{ marginTop: 0 }}>Usuniemy wszystkie projekty, nagrania, bity, mastery{BEAT_GEN ? ' i BRD Coins' : ''}. Tego nie da się cofnąć.</p>
-        {sub?.active && <p className="small" style={{ color: 'var(--warn)' }}>Subskrypcję anuluj osobno w ustawieniach App Store lub Google Play – usunięcie konta jej nie zatrzymuje.</p>}
-        <label className="field"><span>Wpisz USUŃ, żeby potwierdzić</span><input className="input" value={delText} onChange={(e) => setDelText(e.target.value)} autoCapitalize="characters" /></label>
-        <div className="spacer" />
-        <button className="btn block" style={{ background: '#FF3344', border: 0, color: '#fff' }} disabled={delText.trim().toUpperCase() !== 'USUŃ' || busy !== null} onClick={doDelete}>{busy === 'delete' ? 'Usuwam…' : 'Usuń konto'}</button>
-        <button className="btn ghost block" onClick={() => setDelOpen(false)}>Anuluj</button>
-      </Sheet>
     </div>
   )
 }
