@@ -46,6 +46,8 @@ export const defaultMix: MixSettings = { beatGain: 0.8, vocalGain: 1, vocalOffse
 // DynamicsCompressor w Web Audio dodaje stały makeup gain = (1 / wzmocnienie przy 0 dBFS)^0,6. Przy knee 0:
 // wzmocnienie przy 0 dBFS = T·(1 − 1/R) dB. Do de-essera musi być skompensowany, inaczej podbija górę pasma.
 const makeupDb = (threshold: number, ratio: number) => -0.6 * threshold * (1 - 1 / ratio)
+export const BUTTERWORTH_Q_DB = 20 * Math.log10(Math.SQRT1_2) // Q filtrów lowpass/highpass w Web Audio podaje się w dB
+const COMPRESSOR_LOOKAHEAD_S = 0.006
 const dbGain = (c: BaseAudioContext, db: number) => { const g = c.createGain(); g.gain.value = Math.pow(10, db / 20); return g }
 
 // Prosty łańcuch wokalu: filtr dołu, obecność, kompresja. Ten sam online (odsłuch) i offline (eksport).
@@ -56,11 +58,16 @@ function vocalChain(c: BaseAudioContext, input: AudioNode, polish: boolean): Aud
   const comp = c.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 3.5; comp.attack.value = 0.005; comp.release.value = 0.12
   input.connect(hp).connect(pres).connect(comp)
   // De-esser: podział na pasma Linkwitz-Riley 4. rzędu przy 5,5 kHz (suma płaska), kompresja tylko górnego pasma (syczące „s”, „sz”).
-  const X = 5500, lr = (type: BiquadFilterType) => { const a = c.createBiquadFilter(), b = c.createBiquadFilter(); for (const f of [a, b]) { f.type = type; f.frequency.value = X; f.Q.value = Math.SQRT1_2 } a.connect(b); return [a, b] as const }
+  // Uwaga: w Web Audio Q filtrów lowpass/highpass jest w dB – Butterworth (Q 0,707) to 20·log10(0,707) ≈ −3,01 dB.
+  // Z Q.value = 0,707 każdy filtr miał rezonans i suma pasm dawała +7 dB przy 5,5 kHz (pomiar Samsung, raport #15).
+  const X = 5500, lr = (type: BiquadFilterType) => { const a = c.createBiquadFilter(), b = c.createBiquadFilter(); for (const f of [a, b]) { f.type = type; f.frequency.value = X; f.Q.value = BUTTERWORTH_Q_DB } a.connect(b); return [a, b] as const }
   const [lo1, lo2] = lr('lowpass'), [hi1, hi2] = lr('highpass')
   const ds = c.createDynamicsCompressor(); ds.threshold.value = -32; ds.knee.value = 0; ds.ratio.value = 5; ds.attack.value = 0.001; ds.release.value = 0.06
   const sum = c.createGain()
-  comp.connect(lo1); lo2.connect(sum)
+  // DynamicsCompressor opóźnia sygnał o 6 ms (look-ahead w Chromium/WebKit). Bez takiego samego opóźnienia dolnego pasma
+  // suma pasm ma dziury grzebieniowe do −8 dB w okolicy 4,5–6 kHz.
+  const align = c.createDelay(0.05); align.delayTime.value = COMPRESSOR_LOOKAHEAD_S
+  comp.connect(lo1); lo2.connect(align).connect(sum)
   comp.connect(hi1); hi2.connect(ds).connect(dbGain(c, -makeupDb(-32, 5))).connect(sum)
   return sum
 }

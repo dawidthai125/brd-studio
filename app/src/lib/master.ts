@@ -79,7 +79,7 @@ export function truePeakDb(chs: Float32Array[]): number {
 async function toneAndGlue(src: AudioBuffer, o: Required<MasterOptions>): Promise<AudioBuffer> {
   const c = new OfflineAudioContext(2, src.length, src.sampleRate)
   const s = c.createBufferSource(); s.buffer = src
-  const sub = c.createBiquadFilter(); sub.type = 'highpass'; sub.frequency.value = 28; sub.Q.value = 0.7
+  const sub = c.createBiquadFilter(); sub.type = 'highpass'; sub.frequency.value = 28; sub.Q.value = 20 * Math.log10(Math.SQRT1_2) /* Q w dB: Butterworth bez rezonansu */
   const mud = c.createBiquadFilter(); mud.type = 'peaking'; mud.frequency.value = 300; mud.Q.value = 0.9; mud.gain.value = -1.5
   const low = c.createBiquadFilter(); low.type = 'lowshelf'; low.frequency.value = 120; low.gain.value = o.warmth
   const high = c.createBiquadFilter(); high.type = 'highshelf'; high.frequency.value = 9000; high.gain.value = o.air
