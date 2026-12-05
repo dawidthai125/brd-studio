@@ -55,7 +55,8 @@ const dbGain = (c: BaseAudioContext, db: number) => { const g = c.createGain(); 
 function vocalChain(c: BaseAudioContext, input: AudioNode, polish: boolean, vocal: AudioBuffer): AudioNode {
   if (!polish) return input
   const eq = vocalEq(vocal)
-  const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 90
+  // Q domyślne (1) to w Web Audio 1 dB rezonansu: filtr podbijał 110–200 Hz o ok. 1,9 dB zamiast je łagodnie ściszać.
+  const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 90; hp.Q.value = BUTTERWORTH_Q_DB
   // EQ dopasowany do głosu (spectrum.ts): cięcie „buczenia” 250–300 Hz tylko gdy go za dużo, obecność 0…+5 dB zależnie od jasności głosu.
   const mud = c.createBiquadFilter(); mud.type = 'peaking'; mud.frequency.value = 280; mud.gain.value = eq.mudDb; mud.Q.value = 1
   const pres = c.createBiquadFilter(); pres.type = 'peaking'; pres.frequency.value = 3500; pres.gain.value = eq.presenceDb; pres.Q.value = 0.8
@@ -129,7 +130,7 @@ function mixGraph(c: BaseAudioContext, out: AudioNode, beat: AudioBuffer | null,
     const g = c.createGain(); g.gain.value = mix.vocalGain
     vocalChain(c, s, mix.polish, vocal).connect(g).connect(out)
     if (mix.reverb > 0) {
-      const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 250
+      const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 250; hp.Q.value = BUTTERWORTH_Q_DB
       const cv = c.createConvolver(); cv.normalize = true; cv.buffer = impulse(c)
       const wet = c.createGain(); wet.gain.value = mix.reverb
       g.connect(hp).connect(cv).connect(wet).connect(out)
