@@ -40,6 +40,17 @@ export function gatedDb(ch: Float32Array, sr: number, win = 0.1): number | null 
   return 10 * Math.log10(m)
 }
 
+// Eksport do 16-bit WAV obcina wszystko powyżej 0 dBFS (twardy przester). Gdy szczyt miksu przekracza próg,
+// ścisz cały miks równo (balans zostaje). Zwraca, o ile dB ściszono (0 = bez zmian). Zmienia tablice w miejscu.
+export function fitPeak(chs: Float32Array[], ceiling = 0.98): number {
+  let peak = 0
+  for (const c of chs) for (let i = 0; i < c.length; i++) { const a = Math.abs(c[i]); if (a > peak) peak = a }
+  if (peak <= ceiling) return 0
+  const g = ceiling / peak
+  for (const c of chs) for (let i = 0; i < c.length; i++) c[i] *= g
+  return Math.round(-20 * Math.log10(g) * 10) / 10
+}
+
 export function mono(chs: Float32Array[]): Float32Array {
   if (chs.length === 1) return chs[0]
   const out = new Float32Array(chs[0].length)
