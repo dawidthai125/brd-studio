@@ -41,7 +41,7 @@ export async function pickAndUploadBeat(file: File, projectId: string | null) {
   const name = file.name.replace(/\.[^.]+$/, '').slice(0, 80) || 'Wgrany bit'
   // ten sam plik drugi raz: użyj bitu, który już jest w „Moje bity”, zamiast robić kopię
   const same = (await listAssets({ kind: 'beat' })).find((a) => a.source === 'upload' && a.meta.name === name && Number(a.meta.size) === file.size)
-  if (same) return same
+  if (same) return { ...same, meta: { ...same.meta, existing: true } }
   // Bit trafia do biblioteki konta (bez projektu) – usunięcie projektu go nie kasuje.
   void projectId
   return uploadAsset(blob, 'beat', null, { name, duration: Math.round(duration), size: file.size })
@@ -88,7 +88,7 @@ export default function Beats() {
   const onFile = async (f?: File) => {
     if (!f) return
     setBusy(true)
-    try { await pickAndUploadBeat(f, null); toast('Bit wgrany') } catch (e) { toast(errText(e), true) } finally { setBusy(false); if (file.current) file.current.value = '' }
+    try { const a = await pickAndUploadBeat(f, null); toast(a.meta.existing ? 'Ten bit już jest w Moich bitach' : 'Bit wgrany') } catch (e) { toast(errText(e), true) } finally { setBusy(false); if (file.current) file.current.value = '' }
   }
 
   return (

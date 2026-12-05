@@ -311,7 +311,7 @@ export default function Studio() {
     if (file.current) file.current.value = '' // ten sam plik drugi raz też ma zadziałać
     if (!f) return
     toast('Wgrywam bit…')
-    try { const a = await pickAndUploadBeat(f, id); await setBeat(a); toast('Bit dodany') } catch (e) { toast(errText(e), true) }
+    try { const a = await pickAndUploadBeat(f, id); await setBeat(a); toast(a.meta.existing ? 'Ten bit już był w Moich bitach – ustawiłem go w projekcie' : 'Bit dodany') } catch (e) { toast(errText(e), true) }
   }
 
   if (project === null) return <div className="screen no-tabs"><TopBar title="Projekt" back /><div className="empty">Nie ma takiego projektu.</div></div>
@@ -465,15 +465,17 @@ export default function Studio() {
           <span className="grow">Brak miejsca w chmurze na kolejny projekt.</span>
           <BuySlot projectId={id} kind="cloud_projects" cost={cloud?.slotCost ?? 1} onDone={reloadCloud} /></div>}
         {masters.map((m) => (
-          <div key={m.id} className="list-item" style={{ marginTop: 12, padding: 10 }}>
+          <div key={m.id} className="list-item" style={{ marginTop: 12, padding: 10, flexWrap: 'wrap', rowGap: 6 }}>
             <MasterPlay a={m} />
-            <div className="grow small"><div style={{ fontWeight: 700 }}>{m.meta.lufs != null ? `${m.meta.lufs} LUFS · szczyt ${m.meta.true_peak} dB` : 'Master'}</div>
+            <div className="grow small" style={{ minWidth: 150 }}><div style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{m.meta.lufs != null ? `${String(m.meta.lufs).replace('.', ',')} LUFS · ${String(m.meta.true_peak).replace('.', ',')} dB` : 'Master'}</div>
               <div className="dim">{new Date(m.created_at).toLocaleString('pl-PL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div></div>
+            <div className="row" style={{ gap: 4, marginLeft: 'auto' }}>
             <button className="icon-btn" onClick={async () => { const u = await assetUrl(m); if (u) { const b = await (await fetch(u)).blob(); await download(b, `${project?.title || 'BRD'} - master.wav`, toast) } }} aria-label="Pobierz"><Download size={18} /></button>
             {m.meta.local && !m.meta.cloud_id
               ? <button className="icon-btn" disabled={copying !== null || cloudFull} onClick={() => void saveToCloud(m)} aria-label="Zapisz kopię w chmurze">{copying === m.id ? <Loader2 size={18} className="spin" /> : <CloudUpload size={18} />}</button>
               : <span className="icon-btn" title={m.meta.local ? 'Telefon + chmura' : 'Tylko w chmurze'} aria-label="Zapisany w chmurze" style={{ color: 'var(--ok)' }}><Cloud size={18} /></span>}
             <button className="icon-btn" onClick={async () => { if (confirm(m.meta.cloud_id ? 'Usunąć ten master z telefonu i z chmury?' : 'Usunąć ten master?')) { try { await deleteAsset(m); reloadCloud() } catch (e) { toast(errText(e), true) } } }} aria-label="Usuń master"><Trash2 size={18} /></button>
+            </div>
           </div>
         ))}
       </section>
