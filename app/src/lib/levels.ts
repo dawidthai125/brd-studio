@@ -49,10 +49,17 @@ export function mono(chs: Float32Array[]): Float32Array {
 
 // Startowe wzmocnienie wokalu: wokal ~3 dB nad bitem (przy jego suwaku). Zakres suwaka 0,3–1,6.
 export const VOCAL_OVER_BEAT_DB = 3
-export function autoVocalGain(vocal: Float32Array, beat: Float32Array, sr: number, beatGain: number, beatSr = sr): number | null {
+export const VOCAL_GAIN_MAX = 1.6
+// Wzmocnienie potrzebne bez ograniczenia suwaka (do wykrycia zbyt cichego nagrania).
+export function neededVocalGain(vocal: Float32Array, beat: Float32Array, sr: number, beatGain: number, beatSr = sr): number | null {
   const v = gatedDb(vocal, sr), b = gatedDb(beat, beatSr)
   if (v == null || b == null) return null
   const target = b + 20 * Math.log10(Math.max(1e-3, beatGain)) + VOCAL_OVER_BEAT_DB
-  const g = Math.pow(10, (target - v) / 20)
-  return Math.round(Math.min(1.6, Math.max(0.3, g)) * 100) / 100
+  return Math.pow(10, (target - v) / 20)
 }
+export function autoVocalGain(vocal: Float32Array, beat: Float32Array, sr: number, beatGain: number, beatSr = sr): number | null {
+  const g = neededVocalGain(vocal, beat, sr, beatGain, beatSr)
+  return g == null ? null : Math.round(Math.min(VOCAL_GAIN_MAX, Math.max(0.3, g)) * 100) / 100
+}
+// Nagranie tak ciche, że nawet maksymalny suwak zostawia wokal wyraźnie (> 3 dB) poniżej celu.
+export const tooQuiet = (needed: number | null) => needed != null && needed > VOCAL_GAIN_MAX * 1.41
