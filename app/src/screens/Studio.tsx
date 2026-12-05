@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Download, Wand2, Loader2, MoreHorizontal, Pencil, Music2, Disc3 } from 'lucide-react'
 import { getProject, updateProject, deleteProject, listAssets, listCatalog, setProjectBeat, uploadAsset, deleteAsset, assetUrl, BEAT_GEN, type Asset } from '../lib/api'
-import { Player, Recorder, removeBleedOn, setRemoveBleed, calibrateLatency, calibratedLatency, clearCalibration, loadBuffer, vocalAfterChain, peaks, renderMix, toWav, fmtTime, defaultMix, type MixSettings } from '../lib/audio'
+import { Player, Recorder, removeBleedOn, setRemoveBleed, calibrateLatency, calibratedLatency, clearCalibration, loadBuffer, vocalAfterChain, DUCK_DB, peaks, renderMix, toWav, fmtTime, defaultMix, type MixSettings } from '../lib/audio'
 import { master as runMaster } from '../lib/master'
 import { neededVocalGain, tooQuiet, VOCAL_GAIN_MAX, mono, fitPeak } from '../lib/levels'
 import { saveFile } from '../lib/save'
@@ -72,7 +72,9 @@ export default function Studio() {
     void vocalAfterChain(vocBuf, mix.polish).then((v) => {
     if (tid !== mainTakeId.current) return
     // mierzone po „Wygładzeniu” (kompresor działa różnie zależnie od głosu – stała poprawka nie wystarczała)
-    const need = neededVocalGain(v, mono(chs(beatBuf)), vocBuf.sampleRate, mix.beatGain, beatBuf.sampleRate)
+    // przy duckingu bit pod wokalem jest ciszej – cel +3 dB liczony względem ściszonego bitu
+    const beatUnderVocal = mix.beatGain * (mix.duck ? Math.pow(10, DUCK_DB / 20) : 1)
+    const need = neededVocalGain(v, mono(chs(beatBuf)), vocBuf.sampleRate, beatUnderVocal, beatBuf.sampleRate)
     if (need == null) return
     const g = Math.round(Math.min(VOCAL_GAIN_MAX, Math.max(0.3, need)) * 100) / 100
     const quiet = tooQuiet(need)
@@ -85,7 +87,13 @@ export default function Studio() {
     lastSaveMsg.current = null
     toast(prev ? `${prev} ${note}` : note, quiet)
     }).catch(() => {})
-  }, [vocBuf, beatBuf, mainTake?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [vocBuf, beatBuf, mainTake?.id, mix.polish, mix.duck]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Suwak Wokal ruszony ręcznie = nie przeliczaj go sam przy przełączaniu Wygładzenia / ściszania bitu.
+  const manualKey = (tid: string) => mixKey(id) + '-manual-' + tid
+  const toggleAuto = (patch: Partial<MixSettings>) => {
+    if (mainTake && !localStorage.getItem(manualKey(mainTake.id))) localStorage.removeItem(mixKey(id) + '-auto-' + mainTake.id)
+    setMix((m) => ({ ...m, ...patch }))
+  }
 
   // BRD TUNE: tonacja z opisu bitu, a gdy go brak – z analizy bitu (tylko przy wyraźnym wyniku)
   const [beatKey, setBeatKey] = useState<{ key: Key | null; from: 'opis' | 'analiza' | 'brak' } | null>(null)
@@ -342,9 +350,11 @@ export default function Studio() {
           <button className="icon-btn play" disabled={!vocal} onClick={() => toggle('mix')} aria-label="Odsłuch miksu">{playing === 'mix' ? <Pause size={20} /> : <Play size={20} style={{ marginLeft: 2 }} />}</button>
         </div>
         <div className="slider-row"><span className="small muted">Bit</span><input type="range" min={0} max={1.2} step={0.01} value={mix.beatGain} onChange={(e) => setMix({ ...mix, beatGain: +e.target.value })} /><span className="small">{Math.round(mix.beatGain * 100)}</span></div>
-        <div className="slider-row"><span className="small muted">Wokal</span><input type="range" min={0} max={VOCAL_GAIN_MAX} step={0.01} value={mix.vocalGain} onChange={(e) => setMix({ ...mix, vocalGain: +e.target.value })} /><span className="small">{Math.round(mix.vocalGain * 100)}</span></div>
+        <div className="slider-row"><span className="small muted">Wokal</span><input type="range" min={0} max={VOCAL_GAIN_MAX} step={0.01} value={mix.vocalGain} onChange={(e) => { if (mainTake) localStorage.setItem(manualKey(mainTake.id), '1'); setMix({ ...mix, vocalGain: +e.target.value }) }} /><span className="small">{Math.round(mix.vocalGain * 100)}</span></div>
         <div className="slider-row"><span className="small muted">Przesunięcie</span><input type="range" min={-0.3} max={0.3} step={0.005} value={mix.vocalOffset} onChange={(e) => setMix({ ...mix, vocalOffset: +e.target.value })} /><span className="small">{Math.round(mix.vocalOffset * 1000)}ms</span></div>
-        <div className="row" style={{ marginTop: 14 }}><div className="grow"><div style={{ fontWeight: 700 }}>Wygładzenie wokalu</div><div className="small muted">Filtr dołu, obecność, kompresja</div></div><Switch on={mix.polish} onChange={(v) => setMix({ ...mix, polish: v })} /></div>
+        <div className="row" style={{ marginTop: 14 }}><div className="grow"><div style={{ fontWeight: 700 }}>Wygładzenie wokalu</div><div className="small muted">Filtr dołu, obecność, kompresja, tłumienie syczących „s”</div></div><Switch on={mix.polish} onChange={(v) => toggleAuto({ polish: v })} /></div>
+        <div className="row" style={{ marginTop: 14 }}><div className="grow"><div style={{ fontWeight: 700 }}>Ściszaj bit pod wokalem</div><div className="small muted">Bit cichnie o 3,5 dB, gdy śpiewasz – wokal jest wyraźniejszy</div></div><Switch on={mix.duck} onChange={(v) => toggleAuto({ duck: v })} /></div>
+        <div className="slider-row" style={{ marginTop: 10 }}><span className="small muted">Pogłos</span><input type="range" min={0} max={0.5} step={0.01} value={mix.reverb} onChange={(e) => setMix({ ...mix, reverb: +e.target.value })} /><span className="small">{Math.round(mix.reverb * 200)}%</span></div>
         <div className="row" style={{ marginTop: 14 }}>
           <div className="grow"><div style={{ fontWeight: 700 }}>BRD TUNE {tuning && <Loader2 size={14} className="spin" style={{ verticalAlign: -2 }} />}</div>
             <div className="small muted">{tuning ? 'Stroję wokal…' : 'Strojenie wokalu do tonacji bitu'}</div></div>
