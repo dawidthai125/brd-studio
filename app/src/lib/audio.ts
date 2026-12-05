@@ -51,6 +51,15 @@ function vocalChain(c: BaseAudioContext, input: AudioNode, polish: boolean): Aud
   return comp
 }
 
+// Twarde zabezpieczenie wyjścia: nic powyżej ±0,98 (−0,18 dBFS) nie trafia do głośnika.
+function safetyClip(c: BaseAudioContext): WaveShaperNode {
+  const ws = c.createWaveShaper()
+  const n = 4097, curve = new Float32Array(n)
+  for (let i = 0; i < n; i++) curve[i] = Math.max(-0.98, Math.min(0.98, (i / (n - 1)) * 2 - 1))
+  ws.curve = curve
+  return ws
+}
+
 export class Player {
   private nodes: AudioScheduledSourceNode[] = []
   private startedAt = 0
@@ -64,8 +73,10 @@ export class Player {
     const t = c.currentTime + 0.05
     // Ogranicznik na wyjściu odsłuchu: głośny wokal + bit nie przesterują głośnika (eksport ma osobne ściszenie, fitPeak).
     const out = c.createDynamicsCompressor()
-    out.threshold.value = -1; out.knee.value = 0; out.ratio.value = 20; out.attack.value = 0.002; out.release.value = 0.1
-    out.connect(c.destination)
+    // Próg −6 dB i atak 1 ms: przy −1 dB / 2 ms kompresor (z automatycznym makeup gain) przepuszczał szczyty do +2 dBFS
+    // (pomiar Samsung, suwak 400). Za nim twarde zabezpieczenie na −0,18 dBFS dla resztek przerzutów.
+    out.threshold.value = -6; out.knee.value = 0; out.ratio.value = 20; out.attack.value = 0.001; out.release.value = 0.1
+    out.connect(safetyClip(c)).connect(c.destination)
     if (beat) {
       const s = c.createBufferSource(); s.buffer = beat
       const g = c.createGain(); g.gain.value = mix.beatGain
