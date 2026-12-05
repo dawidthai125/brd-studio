@@ -38,7 +38,13 @@ export async function pickAndUploadBeat(file: File, projectId: string | null) {
   let duration: number
   try { duration = (await loadBuffer(blob)).duration }
   catch { throw new Error('Nie udało się odczytać dźwięku z tego pliku. Zapisz bit jako MP3 albo WAV 16/24-bit i spróbuj ponownie.') }
-  return uploadAsset(blob, 'beat', projectId, { name: file.name.replace(/\.[^.]+$/, '').slice(0, 80) || 'Wgrany bit', duration: Math.round(duration) })
+  const name = file.name.replace(/\.[^.]+$/, '').slice(0, 80) || 'Wgrany bit'
+  // ten sam plik drugi raz: użyj bitu, który już jest w „Moje bity”, zamiast robić kopię
+  const same = (await listAssets({ kind: 'beat' })).find((a) => a.source === 'upload' && a.meta.name === name && Number(a.meta.size) === file.size)
+  if (same) return same
+  // Bit trafia do biblioteki konta (bez projektu) – usunięcie projektu go nie kasuje.
+  void projectId
+  return uploadAsset(blob, 'beat', null, { name, duration: Math.round(duration), size: file.size })
 }
 
 // Podgląd bitu: tylko jeden naraz, zatrzymywany po wyjściu z ekranu (np. po „Nagraj” w katalogu).
