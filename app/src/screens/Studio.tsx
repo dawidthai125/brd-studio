@@ -10,7 +10,7 @@ import { neededVocalGain, tooQuiet, VOCAL_GAIN_MAX, mono, fitPeak } from '../lib
 import { saveFile } from '../lib/save'
 import { brdTune, estimateKey, keyId, keyName, parseKey, NOTES, type Key } from '../lib/tune'
 import { Sheet, Switch, TopBar, Wave, useData, useToast, errText } from '../components/ui'
-import { BeatRow, beatName, beatInfo, pickAndUploadBeat } from './Beats'
+import { BeatRow, beatName, beatInfo, pickAndUploadBeat, BEAT_ACCEPT } from './Beats'
 
 const mixKey = (id: string) => `brd-mix-${id}`
 const mainKey = (id: string) => `brd-main-take-${id}`
@@ -300,7 +300,9 @@ export default function Studio() {
     setPickOpen(false)
   }
   const onFile = async (f?: File) => {
+    if (file.current) file.current.value = '' // ten sam plik drugi raz też ma zadziałać
     if (!f) return
+    toast('Wgrywam bit…')
     try { const a = await pickAndUploadBeat(f, id); await setBeat(a); toast('Bit dodany') } catch (e) { toast(errText(e), true) }
   }
 
@@ -462,7 +464,7 @@ export default function Studio() {
         onRecord={() => void startRec()} onStop={stopAll} onPlay={() => toggle(vocal ? 'mix' : 'beat')}
         onClose={() => setPrompterOpen(false)} />}
 
-      <input ref={file} type="file" accept="audio/*" hidden onChange={(e) => onFile(e.target.files?.[0])} />
+      <input ref={file} type="file" accept={BEAT_ACCEPT} hidden onChange={(e) => onFile(e.target.files?.[0])} />
 
       <Sheet open={pickOpen} onClose={() => setPickOpen(false)}>
         <div className="row" style={{ marginBottom: 12 }}><h2 className="grow" style={{ margin: 0, fontSize: 20 }}>Wybierz bit</h2>

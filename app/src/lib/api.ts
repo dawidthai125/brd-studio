@@ -189,7 +189,7 @@ export async function listAssets(filter: { projectId?: string; kind?: AssetKind 
   return data
 }
 export async function uploadAsset(blob: Blob, kind: AssetKind, projectId: string | null, meta: Record<string, unknown>, source: 'upload' | 'record' | 'render' = 'upload'): Promise<Asset> {
-  const ext = blob.type.includes('wav') ? 'wav' : blob.type.includes('mp4') ? 'm4a' : blob.type.includes('mpeg') ? 'mp3' : 'webm'
+  const ext = ({ "audio/wav": "wav", "audio/x-wav": "wav", "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/aac": "aac", "audio/flac": "flac", "audio/ogg": "ogg" } as Record<string, string>)[blob.type] ?? (blob.type.includes("wav") ? "wav" : blob.type.includes("mp4") ? "m4a" : blob.type.includes("mpeg") ? "mp3" : "webm")
   if (DEMO) {
     const a: Asset = { id: uid(), project_id: projectId, kind, source, storage_path: `demo/${uid()}.${ext}`, duration_s: (meta.duration as number) ?? null, meta, created_at: now() }
     blobs.set(a.storage_path, blob); const s = load(); s.assets.push(a); save(s); changed(); return a

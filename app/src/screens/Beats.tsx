@@ -11,12 +11,34 @@ export function beatInfo(a: Asset) {
     .filter(Boolean).join(' · ')
 }
 
-// Wgranie pliku: odczyt długości lokalnie, zapis do Storage i tabeli assets.
+// Pliki do wyboru: typy i rozszerzenia (samo „audio/*” na iPhonie otwiera bibliotekę Muzyki zamiast Plików).
+export const BEAT_ACCEPT = 'audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,audio/mpeg,audio/wav,audio/x-wav,audio/mp4,audio/aac,audio/flac,audio/ogg'
+const MAX_BEAT_MB = 60 // tyle przyjmuje serwer
+const EXT_MIME: Record<string, string> = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', ogg: 'audio/ogg' }
+
+// Prawdziwy typ pliku: telefony podają różne nazwy („audio/mp3”, „audio/x-m4a”, pusty typ) albo plik bez rozszerzenia.
+async function audioMime(file: File): Promise<string | null> {
+  const h = new Uint8Array(await file.slice(0, 12).arrayBuffer())
+  const str = (a: number, b: number) => String.fromCharCode(...h.slice(a, b))
+  if (str(0, 4) === 'RIFF' && str(8, 12) === 'WAVE') return 'audio/wav'
+  if (str(0, 3) === 'ID3' || (h[0] === 0xff && (h[1] & 0xe0) === 0xe0 && (h[1] & 0x06) !== 0)) return 'audio/mpeg'
+  if (str(0, 4) === 'fLaC') return 'audio/flac'
+  if (str(0, 4) === 'OggS') return 'audio/ogg'
+  if (str(4, 8) === 'ftyp') return 'audio/mp4'
+  if (h[0] === 0xff && (h[1] & 0xf6) === 0xf0) return 'audio/aac'
+  return EXT_MIME[/\.([a-z0-9]+)$/i.exec(file.name)?.[1]?.toLowerCase() ?? ''] ?? null
+}
+
+// Wgranie pliku: rozpoznanie formatu, odczyt długości lokalnie, zapis do Storage i tabeli assets.
 export async function pickAndUploadBeat(file: File, projectId: string | null) {
-  if (!file.type.startsWith('audio/') && !/\.(mp3|wav|m4a|aac|flac|ogg)$/i.test(file.name)) throw new Error('To nie jest plik audio')
-  if (file.size > 100 * 1024 * 1024) throw new Error('Plik jest większy niż 100 MB')
-  const buf = await loadBuffer(file)
-  return uploadAsset(file, 'beat', projectId, { name: file.name.replace(/\.[^.]+$/, ''), duration: Math.round(buf.duration) })
+  if (file.size > MAX_BEAT_MB * 1024 * 1024) throw new Error(`Plik jest za duży (${Math.round(file.size / 1048576)} MB). Maksymalnie ${MAX_BEAT_MB} MB – zapisz bit jako MP3.`)
+  const mime = await audioMime(file)
+  if (!mime) throw new Error('Nie rozpoznaję tego pliku. Wgraj bit w formacie MP3 albo WAV.')
+  const blob = new Blob([file], { type: mime })
+  let duration: number
+  try { duration = (await loadBuffer(blob)).duration }
+  catch { throw new Error('Nie udało się odczytać dźwięku z tego pliku. Zapisz bit jako MP3 albo WAV 16/24-bit i spróbuj ponownie.') }
+  return uploadAsset(blob, 'beat', projectId, { name: file.name.replace(/\.[^.]+$/, '').slice(0, 80) || 'Wgrany bit', duration: Math.round(duration) })
 }
 
 // Podgląd bitu: tylko jeden naraz, zatrzymywany po wyjściu z ekranu (np. po „Nagraj” w katalogu).
@@ -71,7 +93,7 @@ export default function Beats() {
         <button className="btn grow" disabled={busy} onClick={() => file.current?.click()}><Upload size={18} />{busy ? 'Wgrywanie…' : 'Wgraj bit'}</button>
         {BEAT_GEN && <button className="btn primary grow" onClick={() => nav('/generuj')}><Sparkles size={18} />Generuj</button>}
       </div>
-      <input ref={file} type="file" accept="audio/*" hidden onChange={(e) => onFile(e.target.files?.[0])} />
+      <input ref={file} type="file" accept={BEAT_ACCEPT} hidden onChange={(e) => onFile(e.target.files?.[0])} />
 
       <div className="section-title">Moje bity</div>
       {!beats?.length && (
