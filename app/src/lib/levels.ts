@@ -47,9 +47,9 @@ export function mono(chs: Float32Array[]): Float32Array {
   return out
 }
 
-// Startowe wzmocnienie wokalu: wokal ~3 dB nad bitem (przy jego suwaku). Zakres suwaka 0,3–1,6.
+// Startowe wzmocnienie wokalu: wokal ~3 dB nad bitem (przy jego suwaku). Zakres suwaka 0,3–4.
 export const VOCAL_OVER_BEAT_DB = 3
-export const VOCAL_GAIN_MAX = 1.6
+export const VOCAL_GAIN_MAX = 4 // +12 dB: zwykły wokal z telefonu (ok. −21 dB) mieści się bez dobijania do końca
 // Wzmocnienie potrzebne bez ograniczenia suwaka (do wykrycia zbyt cichego nagrania).
 export function neededVocalGain(vocal: Float32Array, beat: Float32Array, sr: number, beatGain: number, beatSr = sr): number | null {
   const v = gatedDb(vocal, sr), b = gatedDb(beat, beatSr)
