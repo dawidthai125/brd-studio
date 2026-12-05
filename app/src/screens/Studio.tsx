@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Download, Wand2, Loader2, MoreHorizontal, Pencil, Music2, Disc3 } from 'lucide-react'
-import { getProject, updateProject, deleteProject, listAssets, listCatalog, setProjectBeat, uploadAsset, deleteAsset, assetUrl, limitError, BEAT_GEN, type Asset } from '../lib/api'
+import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Download, Wand2, Loader2, MoreHorizontal, Pencil, Music2, Disc3, Cloud, CloudUpload, Smartphone } from 'lucide-react'
+import { getProject, updateProject, deleteProject, listAssets, listCatalog, setProjectBeat, uploadAsset, deleteAsset, assetUrl, limitError, cloudCopy, getCloudLimits, BEAT_GEN, type Asset } from '../lib/api'
 import { useNotes, LyricsCard, Prompter, BuySlot, countdownSecs, setCountdownSecs, openLyricsOnRec, setOpenLyricsOnRec } from '../components/Lyrics'
 import { Player, Recorder, removeBleedOn, setRemoveBleed, calibrateLatency, calibratedLatency, clearCalibration, loadBuffer, vocalAfterChain, DUCK_DB, peaks, renderMix, toWav, fmtTime, defaultMix, type MixSettings } from '../lib/audio'
 import { master as runMaster } from '../lib/master'
@@ -223,7 +223,7 @@ export default function Studio() {
       toast(msg)
     } catch (e) {
       setPending({ ...p, deferred: false })
-      toast(`Nie udało się wysłać nagrania (${errText(e)}). Nagranie czeka – możesz zapisać je ponownie.`, true)
+      toast(`Nie udało się zapisać nagrania (${errText(e)}). Nagranie czeka – możesz zapisać je ponownie.`, true)
     } finally { setPendingBusy(false) }
   }
   // wysyłka odłożona z tła: po powrocie do aplikacji; nieudana: po odzyskaniu internetu albo przyciskiem
@@ -261,6 +261,14 @@ export default function Studio() {
   const runCal = async () => {
     setCalBusy(true)
     try { const d = await calibrateLatency(); setCal(d); toast(`Opóźnienie: ${Math.round(d * 1000)} ms – zapisane`) } catch (e) { toast(errText(e), true) } finally { setCalBusy(false) }
+  }
+
+  // kopie masterów w chmurze (5 projektów na konto, kolejne za coiny)
+  const [cloud, reloadCloud] = useData(getCloudLimits)
+  const [copying, setCopying] = useState<string | null>(null)
+  const saveToCloud = async (m: Asset) => {
+    setCopying(m.id)
+    try { await cloudCopy(m); toast('Kopia zapisana w chmurze'); reloadCloud() } catch (e) { toast(errText(e), true) } finally { setCopying(null) }
   }
 
   // eksport i master
@@ -313,6 +321,8 @@ export default function Studio() {
   const stepCls = (i: number) => (done[i] ? 'done' : i === now ? 'now' : '')
   const progress = playing && beatBuf ? pos / beatBuf.duration : 0
   const masterLimit = notesApi.limits?.masters ?? 5
+  const projectInCloud = !!cloud?.used.includes(id)
+  const cloudFull = !!cloud && !projectInCloud && cloud.used.length >= cloud.projects
   const mastersFull = masters.length >= masterLimit
   const stopAll = () => {
     if (recState === 'count') cancelCount()
@@ -448,13 +458,22 @@ export default function Studio() {
           {mastersFull && <BuySlot projectId={id} kind="masters" cost={notesApi.limits?.slotCost ?? 1} onDone={notesApi.reloadLimits} />}</div>
         {mastersFull && <p className="small muted" style={{ marginTop: 0 }}>Brak miejsca na kolejny master w tym projekcie. Usuń stary albo dokup miejsce.</p>}
         <button className="btn primary block" disabled={!vocal || busy !== null || mastersFull} onClick={master}>{busy === 'master' ? <><Loader2 size={18} className="spin" />{masterStep || 'Robię master'}…</> : <><Wand2 size={18} />Zrób master</>}</button>
+        <div className="row small muted" style={{ marginBottom: 10, alignItems: 'flex-start', gap: 8 }}><Smartphone size={16} style={{ flex: 'none', marginTop: 1 }} />
+          <span className="grow">Nagrania i mastery są zapisane w tym telefonie. Usunięcie aplikacji je kasuje – ważny master zapisz w chmurze.
+            {cloud && <> Kopie w chmurze: {cloud.used.length}/{cloud.projects} projektów{projectInCloud ? ' (ten projekt już jest)' : ''}.</>}</span></div>
+        {cloudFull && masters.some((m) => m.meta.local && !m.meta.cloud_id) && <div className="row small muted" style={{ marginBottom: 8 }}>
+          <span className="grow">Brak miejsca w chmurze na kolejny projekt.</span>
+          <BuySlot projectId={id} kind="cloud_projects" cost={cloud?.slotCost ?? 1} onDone={reloadCloud} /></div>}
         {masters.map((m) => (
           <div key={m.id} className="list-item" style={{ marginTop: 12, padding: 10 }}>
             <MasterPlay a={m} />
             <div className="grow small"><div style={{ fontWeight: 700 }}>{m.meta.lufs != null ? `${m.meta.lufs} LUFS · szczyt ${m.meta.true_peak} dB` : 'Master'}</div>
               <div className="dim">{new Date(m.created_at).toLocaleString('pl-PL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div></div>
             <button className="icon-btn" onClick={async () => { const u = await assetUrl(m); if (u) { const b = await (await fetch(u)).blob(); await download(b, `${project?.title || 'BRD'} - master.wav`, toast) } }} aria-label="Pobierz"><Download size={18} /></button>
-            <button className="icon-btn" onClick={async () => { if (confirm('Usunąć ten master?')) { try { await deleteAsset(m) } catch (e) { toast(errText(e), true) } } }} aria-label="Usuń master"><Trash2 size={18} /></button>
+            {m.meta.local && !m.meta.cloud_id
+              ? <button className="icon-btn" disabled={copying !== null || cloudFull} onClick={() => void saveToCloud(m)} aria-label="Zapisz kopię w chmurze">{copying === m.id ? <Loader2 size={18} className="spin" /> : <CloudUpload size={18} />}</button>
+              : <span className="icon-btn" title={m.meta.local ? 'Telefon + chmura' : 'Tylko w chmurze'} aria-label="Zapisany w chmurze" style={{ color: 'var(--ok)' }}><Cloud size={18} /></span>}
+            <button className="icon-btn" onClick={async () => { if (confirm(m.meta.cloud_id ? 'Usunąć ten master z telefonu i z chmury?' : 'Usunąć ten master?')) { try { await deleteAsset(m); reloadCloud() } catch (e) { toast(errText(e), true) } } }} aria-label="Usuń master"><Trash2 size={18} /></button>
           </div>
         ))}
       </section>

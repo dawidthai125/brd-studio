@@ -2,7 +2,7 @@
 // (odliczanie, przybliżanie palcami, powolne przewijanie z regulowaną prędkością).
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Plus, Trash2, Maximize2, Minimize2, Play, Pause, Square, Loader2, Lock, Minus } from 'lucide-react'
-import { listNotes, createNote, saveNote, deleteNote, getProjectLimits, buyProjectSlot, limitError, NOTE_CHARS, type Note, type ProjectLimits } from '../lib/api'
+import { listNotes, createNote, saveNote, deleteNote, getProjectLimits, buyProjectSlot, buyCloudProjectSlot, limitError, NOTE_CHARS, type Note, type ProjectLimits } from '../lib/api'
 import { fmtTime } from '../lib/audio'
 import { errText, useData, useToast } from './ui'
 
@@ -63,15 +63,16 @@ export function useNotes(projectId: string) {
 }
 
 // Przycisk „dokup miejsce za coin” – wspólny dla arkuszy i masterów.
-export function BuySlot({ projectId, kind, cost, onDone }: { projectId: string; kind: 'notes' | 'masters'; cost: number; onDone: () => void }) {
+export function BuySlot({ projectId, kind, cost, onDone }: { projectId: string; kind: 'notes' | 'masters' | 'cloud_projects'; cost: number; onDone: () => void }) {
   const toast = useToast()
   const [busy, setBusy] = useState(false)
-  const what = kind === 'notes' ? 'arkusz' : 'miejsce na master'
+  const q = kind === 'notes' ? 'Dokupić arkusz w tym projekcie' : kind === 'masters' ? 'Dokupić miejsce na master w tym projekcie' : 'Dokupić miejsce na kopie w chmurze dla jeszcze jednego projektu'
+  const ok = kind === 'notes' ? 'Dodano miejsce na arkusz' : kind === 'masters' ? 'Dodano miejsce na master' : 'Dodano miejsce w chmurze na kolejny projekt'
   return (
     <button className="btn sm" disabled={busy} onClick={async () => {
-      if (!confirm(`Dokupić ${what} w tym projekcie za ${cost} BRD Coin?`)) return
+      if (!confirm(`${q} za ${cost} BRD Coin?`)) return
       setBusy(true)
-      try { await buyProjectSlot(projectId, kind); toast(kind === 'notes' ? 'Dodano miejsce na arkusz' : 'Dodano miejsce na master'); onDone() }
+      try { if (kind === 'cloud_projects') await buyCloudProjectSlot(); else await buyProjectSlot(projectId, kind); toast(ok); onDone() }
       catch (e) { toast(errText(e), true) } finally { setBusy(false) }
     }}>{busy ? <Loader2 size={16} className="spin" /> : <span className="coin-dot" style={{ width: 16, height: 16, fontSize: 9 }}>B</span>}+1 za {cost} coin</button>
   )

@@ -4,6 +4,7 @@ export { BEAT_GEN } from './supabase'
 import { synthDemoBeat } from './audio'
 import { purchase, restore, IOS, SUB_ID } from './store'
 import { nativeSignIn } from './social'
+import { isLocal, localList, localSave, localUrl, localBlob, localDelete, localDeleteProject, localWipe, localPatch } from './local'
 
 export type AssetKind = 'beat' | 'take' | 'mix' | 'master'
 export interface Project { id: string; title: string; bpm: number | null; musical_key: string | null; beat_asset_id: string | null; catalog_beat_id?: string | null; updated_at: string }
@@ -82,6 +83,7 @@ export async function deleteAccount() {
   if (DEMO) { localStorage.removeItem(LS); blobs.clear(); changed(); return }
   const { data, error } = await supabase!.functions.invoke('account-delete', { body: { confirm: 'USUŃ' } })
   if (error || !data?.ok) throw new Error('Nie udało się usunąć konta. Spróbuj ponownie.')
+  const me = await currentUser(); if (me) await localWipe(me.id).catch(() => {})
   // Komunikat pokaże ekran startowy (po wylogowaniu Konto znika razem z powiadomieniami).
   // Tylko tutaj – zwykłe „Wyloguj” nie może mówić, że konto usunięto.
   sessionStorage.setItem('brd-konto-usuniete', '1')
@@ -170,11 +172,29 @@ export async function deleteProject(id: string) {
   if (DEMO) { const s = load(); s.projects = s.projects.filter((p) => p.id !== id); s.assets = s.assets.filter((a) => a.project_id !== id); save(s); changed(); return }
   const { error } = await supabase!.from('projects').delete().eq('id', id)
   if (error) throw error
+  const me = await currentUser(); if (me) await localDeleteProject(me.id, id).catch(() => {})
   changed()
 }
 
 // ---------- pliki audio ----------
+// Sesje (podejścia, miksy, mastery) są w telefonie; na serwerze tylko bity i kopie masterów w chmurze.
+const LOCAL_KINDS: AssetKind[] = ['take', 'mix', 'master']
+const myId = async () => (DEMO ? 'demo' : (await currentUser())?.id ?? null)
+
 export async function listAssets(filter: { projectId?: string; kind?: AssetKind }): Promise<Asset[]> {
+  const me = await myId()
+  const local = me && (!filter.kind || LOCAL_KINDS.includes(filter.kind)) ? await localList(me, filter).catch(() => []) : []
+  const server = await listServerAssets(filter)
+  // kopia w chmurze jest pokazywana przy swoim pliku z telefonu, nie osobno
+  const copies = new Map(server.filter((a) => a.meta.cloud_of).map((a) => [String(a.meta.cloud_of), a]))
+  const localIds = new Set(local.map((a) => a.id))
+  const merged = [
+    ...local.map((a) => (copies.has(a.id) ? { ...a, meta: { ...a.meta, cloud_id: copies.get(a.id)!.id } } : a)),
+    ...server.filter((a) => !(a.meta.cloud_of && localIds.has(String(a.meta.cloud_of)))).map((a) => (a.kind === 'master' ? { ...a, meta: { ...a.meta, cloud: true } } : a)),
+  ]
+  return merged.sort((a, b) => b.created_at.localeCompare(a.created_at))
+}
+async function listServerAssets(filter: { projectId?: string; kind?: AssetKind }): Promise<Asset[]> {
   if (DEMO) {
     return load().assets
       .filter((a) => (!filter.projectId || a.project_id === filter.projectId) && (!filter.kind || a.kind === filter.kind))
@@ -190,6 +210,13 @@ export async function listAssets(filter: { projectId?: string; kind?: AssetKind 
 }
 export async function uploadAsset(blob: Blob, kind: AssetKind, projectId: string | null, meta: Record<string, unknown>, source: 'upload' | 'record' | 'render' = 'upload'): Promise<Asset> {
   const ext = ({ "audio/wav": "wav", "audio/x-wav": "wav", "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/aac": "aac", "audio/flac": "flac", "audio/ogg": "ogg" } as Record<string, string>)[blob.type] ?? (blob.type.includes("wav") ? "wav" : blob.type.includes("mp4") ? "m4a" : blob.type.includes("mpeg") ? "mp3" : "webm")
+  if (LOCAL_KINDS.includes(kind)) {
+    const me = await myId(); if (!me) throw new Error('Zaloguj się ponownie')
+    const a = await localSave(me, blob, kind, projectId, meta, source, ext); changed(); return a
+  }
+  return uploadServer(blob, kind, projectId, meta, source, ext)
+}
+async function uploadServer(blob: Blob, kind: AssetKind, projectId: string | null, meta: Record<string, unknown>, source: string, ext: string): Promise<Asset> {
   if (DEMO) {
     const a: Asset = { id: uid(), project_id: projectId, kind, source, storage_path: `demo/${uid()}.${ext}`, duration_s: (meta.duration as number) ?? null, meta, created_at: now() }
     blobs.set(a.storage_path, blob); const s = load(); s.assets.push(a); save(s); changed(); return a
@@ -222,6 +249,7 @@ export async function listCatalog(): Promise<Asset[]> {
 export const isCatalog = (a: Asset) => a.source === 'catalog'
 
 export async function assetUrl(a: Asset): Promise<string | null> {
+  if (isLocal(a)) return localUrl(a)
   if (isCatalog(a)) {
     if (DEMO) {
       if (!blobs.has(a.storage_path)) blobs.set(a.storage_path, await synthDemoBeat(Number(a.meta.bpm), !!a.meta.minor))
@@ -236,10 +264,62 @@ export async function assetUrl(a: Asset): Promise<string | null> {
 }
 export async function deleteAsset(a: Asset) {
   if (isCatalog(a)) throw new Error('Bitów z katalogu nie można usuwać')
+  if (isLocal(a)) {
+    const me = await myId(); if (!me) return
+    if (a.meta.cloud_id) await deleteServerAsset({ ...a, id: String(a.meta.cloud_id), storage_path: '' }, true).catch(() => {})
+    await localDelete(me, a); changed(); return
+  }
+  await deleteServerAsset(a)
+}
+async function deleteServerAsset(a: Asset, lookupPath = false) {
   if (DEMO) { const s = load(); s.assets = s.assets.filter((x) => x.id !== a.id); save(s); blobs.delete(a.storage_path); changed(); return }
-  await supabase!.storage.from('audio').remove([a.storage_path])
+  let path = a.storage_path
+  if (lookupPath) path = (await supabase!.from('assets').select('storage_path').eq('id', a.id).maybeSingle()).data?.storage_path ?? ''
+  if (path) await supabase!.storage.from('audio').remove([path])
   const { error } = await supabase!.from('assets').delete().eq('id', a.id)
   if (error) throw error
+  changed()
+}
+
+// ---------- kopie w chmurze: 5 projektów na konto, kolejny projekt = 1 BRD Coin ----------
+export interface CloudLimits { projects: number; used: string[]; slotCost: number }
+export async function getCloudLimits(): Promise<CloudLimits> {
+  if (DEMO) {
+    const used = [...new Set(load().assets.filter((a) => a.kind === 'master' && a.meta.cloud_of && blobs.has(a.storage_path)).map((a) => a.project_id!))]
+    return { projects: 5 + Number(localStorage.getItem('brd-demo-cloud-extra') || 0), used, slotCost: 1 }
+  }
+  const [cfg, slots, used] = await Promise.all([
+    supabase!.from('app_config').select('value').eq('key', 'project_limits').maybeSingle(),
+    supabase!.from('account_slots').select('extra_cloud_projects').maybeSingle(),
+    supabase!.from('assets').select('project_id').eq('kind', 'master').not('project_id', 'is', null),
+  ])
+  const c = (cfg.data?.value as { cloud_projects?: number; slot_cost?: number }) ?? {}
+  return { projects: (c.cloud_projects ?? 5) + (slots.data?.extra_cloud_projects ?? 0), used: [...new Set((used.data ?? []).map((r) => r.project_id as string))], slotCost: c.slot_cost ?? 1 }
+}
+export async function buyCloudProjectSlot(): Promise<void> {
+  if (DEMO) {
+    const s = load(); if (!s.sub.active) throw new Error(SLOT_ERR.no_subscription)
+    if (s.balance < 1) throw new Error(SLOT_ERR.insufficient_coins)
+    demoCoins(s, -1, 'project_slot'); save(s)
+    localStorage.setItem('brd-demo-cloud-extra', String(Number(localStorage.getItem('brd-demo-cloud-extra') || 0) + 1)); changed(); return
+  }
+  const { error } = await supabase!.rpc('buy_account_slot', { p_kind: 'cloud_projects', p_ref: uid() })
+  if (error) throw new Error(limitError(error) ?? 'Nie udało się dokupić miejsca. Spróbuj ponownie.')
+  changed()
+}
+// Kopia mastera z telefonu w chmurze (zostaje po usunięciu aplikacji, widać ją na innym telefonie).
+export async function cloudCopy(a: Asset): Promise<void> {
+  if (!isLocal(a) || a.meta.cloud_id) return
+  const me = await myId(); if (!me) throw new Error('Zaloguj się ponownie')
+  const lim = await getCloudLimits()
+  if (a.project_id && !lim.used.includes(a.project_id) && lim.used.length >= lim.projects) throw new Error(SLOT_ERR.limit_cloud_projects)
+  const blob = await localBlob(a)
+  const type = String(a.meta.mime || blob.type || 'audio/wav')
+  const { local: _l, mime: _m, ...meta } = a.meta
+  try {
+    const copy = await uploadServer(new Blob([blob], { type }), 'master', a.project_id, { ...meta, cloud_of: a.id }, 'render', type.includes('wav') ? 'wav' : 'mp3')
+    await localPatch(me, a.id, { cloud_id: copy.id })
+  } catch (e) { throw new Error(limitError(e) ?? errMsg(e)) }
   changed()
 }
 
@@ -274,6 +354,7 @@ const SLOT_ERR: Record<string, string> = {
   max_slots: 'W tym projekcie dokupiono już maksymalną liczbę miejsc.',
   limit_notes: 'W tym projekcie nie ma już miejsca na kolejny arkusz. Dokup miejsce za 1 BRD Coin albo usuń stary arkusz.',
   limit_masters: 'W tym projekcie nie ma już miejsca na kolejny master. Dokup miejsce za 1 BRD Coin albo usuń stary master.',
+  limit_cloud_projects: 'Kopie w chmurze masz już w maksymalnej liczbie projektów. Dokup miejsce na kolejny projekt za 1 BRD Coin albo usuń kopie z innego projektu.',
 }
 export const limitError = (e: unknown): string | null => {
   const m = (e as { message?: string })?.message ?? ''
