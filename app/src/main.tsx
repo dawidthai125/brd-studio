@@ -5,6 +5,7 @@ import './styles.css'
 import { changed, currentUser, getSubscription, onAuth, onChange, OfflineError, BEAT_GEN, type Subscription } from './lib/api'
 import { initStore } from './lib/store'
 import { TabBar, ToastProvider, LogoIcon } from './components/ui'
+import { BackButton } from './components/BackButton'
 import Login from './screens/Login'
 import Paywall from './screens/Paywall'
 import Projects from './screens/Projects'
@@ -72,6 +73,7 @@ function App() {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <HashRouter>
+      <BackButton />
       <ToastProvider><App /></ToastProvider>
     </HashRouter>
   </StrictMode>,
