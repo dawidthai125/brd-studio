@@ -44,7 +44,11 @@ export const TERMS: Doc = {
     ]],
     ['6. Twoje nagrania i bity', [
       'Nagrania, miksy i mastery, które tworzysz, należą do Ciebie. Udzielasz nam tylko zgody na ich przechowywanie i przetwarzanie w celu działania aplikacji.',
-      'Bity z katalogu BRD Studio możesz wykorzystywać w utworach nagranych w aplikacji, także komercyjnie, przez cały czas – również po zakończeniu subskrypcji. Licencja jest niewyłączna: z tego samego bitu mogą korzystać inne osoby. Nie wolno sprzedawać ani udostępniać samych bitów (bez Twojego wokalu) jako bitów lub podkładów. Bity z katalogu powstały z pomocą modelu AI.',
+      'Bity z katalogu BRD Studio możesz wykorzystywać w utworach nagranych w aplikacji i publikować je w serwisach streamingowych (np. Spotify, Apple Music, Tidal), na YouTube, TikToku i Instagramie, także zarabiając na nich (streamy, reklamy, sprzedaż). Licencja obowiązuje bezterminowo, również po zakończeniu subskrypcji.',
+      'Licencja jest niewyłączna: z tego samego bitu mogą korzystać inne osoby.',
+      'Nie wolno sprzedawać ani udostępniać samego bitu (bez Twojego wokalu) jako bitu lub podkładu.',
+      'Nie wolno zgłaszać bitu ani utworu z bitem z katalogu do YouTube Content ID ani podobnych systemów identyfikacji treści.',
+      'Możesz (nie musisz) podać przy publikacji „prod. BRD Studio”.',
       'Bity wygenerowane w aplikacji możesz wykorzystywać w swoich utworach, także komercyjnie. Bity tworzy model AI, więc podobne brzmienia mogą powstać też u innych osób; nie gwarantujemy wyłączności.',
       'Nie wolno wgrywać cudzych utworów, do których nie masz praw, ani treści niezgodnych z prawem.',
     ]],

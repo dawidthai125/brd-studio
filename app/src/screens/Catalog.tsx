@@ -22,7 +22,7 @@ export default function Catalog() {
     <div className="screen">
       <TopBar title="Katalog bitów" />
       <DemoBanner />
-      <p className="muted small" style={{ marginTop: 0 }}>Bity BRD Studio w cenie subskrypcji. Możesz ich używać w swoich numerach, także komercyjnie (bez wyłączności).</p>
+      <p className="muted small" style={{ marginTop: 0 }}>Bity BRD Studio w cenie subskrypcji. Możesz wydać na nich swoje numery na Spotify, Apple Music, YouTube, TikToku i w innych serwisach, także zarabiając. Licencja nie jest na wyłączność i nie wygasa po końcu subskrypcji. Nie sprzedawaj samego bitu i nie zgłaszaj go do YouTube Content ID. Szczegóły: Regulamin, pkt 6.</p>
       {styles.length > 1 && (
         <div className="chips" style={{ marginBottom: 12 }}>
           <button className={'chip' + (!style ? ' on' : '')} onClick={() => setStyle(null)}>Wszystkie</button>

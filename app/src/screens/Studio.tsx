@@ -677,6 +677,7 @@ export default function Studio() {
         </div>}
         <div className="spacer" />
         <button className="btn block" disabled={!vocal || busy !== null} onClick={exportMix}>{busy === 'export' ? <Loader2 size={18} className="spin" /> : <Download size={18} />}Eksportuj miks (MP3)</button>
+        {project?.catalog_beat_id && <p className="small muted" style={{ marginBottom: 0 }}>Numer na bicie z katalogu możesz wydać w serwisach streamingowych i na YouTube. Bit nie jest na wyłączność – nie zgłaszaj go ani numeru do YouTube Content ID i podobnych systemów.</p>}
       </section>
 
       {/* 4. MASTER */}
