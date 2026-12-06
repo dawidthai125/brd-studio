@@ -39,7 +39,40 @@ const ToastCtx = createContext<(text: string, err?: boolean) => void>(() => {})
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [t, setT] = useState<Toast>(null)
   const show = useCallback((text: string, err?: boolean) => { setT({ text, err }); setTimeout(() => setT(null), 3200) }, [])
-  return <ToastCtx.Provider value={show}>{children}{t && <div className={'toast' + (t.err ? ' err' : '')}>{t.text}</div>}</ToastCtx.Provider>
+  return <ToastCtx.Provider value={show}>{children}{t && <div className={'toast' + (t.err ? ' err' : '')}>{t.text}</div>}<AskHost /></ToastCtx.Provider>
+}
+
+// ---------- okno potwierdzenia (własne, po polsku – zamiast systemowego confirm z angielskimi przyciskami) ----------
+type Ask = { title: string; text?: string; ok?: string; cancel?: string; danger?: boolean; coins?: number }
+type AskReq = Ask & { resolve: (v: boolean) => void }
+let pushAsk: ((a: AskReq) => void) | null = null
+export const ask = (a: Ask) => new Promise<boolean>((resolve) => { if (pushAsk) pushAsk({ ...a, resolve }); else resolve(window.confirm(a.title)) })
+function AskHost() {
+  const [q, setQ] = useState<AskReq | null>(null)
+  const [bal, setBal] = useState<number | null>(null)
+  useEffect(() => { pushAsk = (a) => { setBal(null); setQ(a); if (a.coins) getBalance().then(setBal).catch(() => undefined) }; return () => { pushAsk = null } }, [])
+  if (!q) return null
+  const done = (v: boolean) => { q.resolve(v); setQ(null) }
+  const short = q.coins != null && bal != null && bal < q.coins
+  return (
+    <div className="sheet-bg" onClick={() => done(false)} role="dialog" aria-modal="true" aria-label={q.title}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="grip" />
+        <h3 style={{ margin: '4px 0 8px', fontSize: 19 }}>{q.title}</h3>
+        {q.text && <p className="dim" style={{ margin: '0 0 12px' }}>{q.text}</p>}
+        {q.coins != null && (
+          <p className="dim small" style={{ margin: '0 0 14px', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span className="coin-dot" style={{ width: 18, height: 18, fontSize: 10 }}>B</span>
+            Koszt: {q.coins} BRD Coin · Masz: {bal ?? '…'}{short ? ' – za mało monet' : ''}
+          </p>
+        )}
+        <div style={{ display: 'grid', gap: 10 }}>
+          <button className={'btn block ' + (q.danger ? 'danger' : 'primary')} disabled={short} onClick={() => done(true)}>{q.ok ?? 'Tak'}</button>
+          <button className="btn block" onClick={() => done(false)}>{q.cancel ?? 'Anuluj'}</button>
+        </div>
+      </div>
+    </div>
+  )
 }
 export const useToast = () => useContext(ToastCtx)
 // Komunikaty serwera logowania (Supabase Auth) przychodzą po angielsku – pokazuj je po polsku.

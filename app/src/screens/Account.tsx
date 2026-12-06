@@ -42,7 +42,7 @@ export default function Account() {
       <div className="card" style={{ background: 'var(--grad)', border: 0, color: '#fff' }}>
         <div className="small" style={{ fontWeight: 700, opacity: 0.85 }}>BRD Coins</div>
         <div style={{ fontSize: 48, fontWeight: 850, letterSpacing: '-0.03em', lineHeight: 1.1 }}>{bal ?? '–'}</div>
-        <div className="small" style={{ opacity: 0.9 }}>1 moneta = +1 arkusz tekstu albo +1 master w wybranym projekcie{BEAT_GEN ? ' albo 1 wygenerowany bit' : ''} · +10 co miesiąc w abonamencie</div>
+        <div className="small" style={{ opacity: 0.9 }}>1 moneta = +1 arkusz tekstu albo +1 master w wybranym projekcie{BEAT_GEN ? ' albo 1 wygenerowany bit' : ''} · +5 co miesiąc w abonamencie</div>
       </div>
 
       <div className="section-title">Dokup monety</div>
@@ -80,7 +80,7 @@ export default function Account() {
         </div>
       )}
       {DEMO && sub?.status === 'trial' && (
-        <button className="btn block sm" style={{ marginTop: 10 }} onClick={() => demoFirstPayment().then(() => toast('Demo: pierwsza płatność, +10 BRD Coins'))}>Demo: zasymuluj koniec okresu próbnego</button>
+        <button className="btn block sm" style={{ marginTop: 10 }} onClick={() => demoFirstPayment().then(() => toast('Demo: pierwsza płatność, +5 BRD Coins'))}>Demo: zasymuluj koniec okresu próbnego</button>
       )}
 
       {!!ledger?.length && <>

@@ -3,7 +3,7 @@ import { supabase, DEMO } from './supabase'
 export { BEAT_GEN } from './supabase'
 import { synthDemoBeat } from './audio'
 import { purchase, restore, IOS, SUB_ID } from './store'
-import { nativeSignIn } from './social'
+import { nativeSignIn, appleAuthCode, APPLE_AVAILABLE, LoginCancelled } from './social'
 import { isLocal, localList, localSave, localUrl, localBlob, localDelete, localDeleteProject, localWipe, localPatch } from './local'
 
 export type AssetKind = 'beat' | 'take' | 'mix' | 'master'
@@ -81,7 +81,14 @@ export async function signOut() {
 }
 export async function deleteAccount() {
   if (DEMO) { localStorage.removeItem(LS); blobs.clear(); changed(); return }
-  const { data, error } = await supabase!.functions.invoke('account-delete', { body: { confirm: 'USUŃ' } })
+  // Konto z logowaniem przez Apple: przed usunięciem prosimy Apple o potwierdzenie, a serwer odłącza aplikację od Apple ID.
+  const { data: u } = await supabase!.auth.getUser()
+  let apple_code: string | undefined
+  if (APPLE_AVAILABLE && u.user?.identities?.some((i) => i.provider === 'apple')) {
+    try { apple_code = await appleAuthCode() }
+    catch (e) { if (e instanceof LoginCancelled) throw new Error('Potwierdź przez Apple, żeby usunąć konto.'); throw e }
+  }
+  const { data, error } = await supabase!.functions.invoke('account-delete', { body: { confirm: 'USUŃ', apple_code } })
   if (error || !data?.ok) throw new Error('Nie udało się usunąć konta. Spróbuj ponownie.')
   const me = await currentUser(); if (me) await localWipe(me.id).catch(() => {})
   // Komunikat pokaże ekran startowy (po wylogowaniu Konto znika razem z powiadomieniami).
@@ -108,7 +115,7 @@ export async function startTrial() {
 }
 export async function demoFirstPayment() {
   const s = load(); s.sub = { active: true, status: 'active', until: new Date(Date.now() + 30 * 864e5).toISOString() }
-  demoCoins(s, 10, 'subscription_grant'); save(s); changed()
+  demoCoins(s, 5, 'subscription_grant'); save(s); changed()
 }
 export async function getBalance(): Promise<number> {
   if (DEMO) return load().balance

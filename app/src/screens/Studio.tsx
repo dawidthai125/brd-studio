@@ -9,7 +9,7 @@ import { vocalEq } from '../lib/spectrum'
 import { neededVocalGain, tooQuiet, VOCAL_GAIN_MAX, mono, fitPeak } from '../lib/levels'
 import { saveFile } from '../lib/save'
 import { brdTune, estimateKey, keyId, keyName, parseKey, NOTES, type Key } from '../lib/tune'
-import { Sheet, Switch, TopBar, Wave, useData, useToast, errText } from '../components/ui'
+import { Sheet, Switch, TopBar, Wave, useData, useToast, errText, ask } from '../components/ui'
 import { BeatRow, beatName, beatInfo, pickAndUploadBeat, BEAT_ACCEPT } from './Beats'
 
 const mixKey = (id: string) => `brd-mix-${id}`
@@ -406,7 +406,7 @@ export default function Studio() {
               <Star size={18} fill={t.id === mainTake?.id ? '#FFC24D' : 'none'} color={t.id === mainTake?.id ? '#FFC24D' : 'currentColor'} />
             </button>
             <div className="grow"><div className="item-title small">{(t.meta.name as string) ?? 'Podejście'}</div><div className="item-sub">{fmtTime(Number(t.duration_s ?? 0))}{t.id === mainTake?.id ? ' · w miksie' : ''}{t.meta.clipped ? ' · przester' : ''}</div></div>
-            <button className="icon-btn" onClick={async () => { if (confirm('Usunąć to podejście?')) await deleteAsset(t) }} aria-label="Usuń"><Trash2 size={18} /></button>
+            <button className="icon-btn" onClick={async () => { if (await ask({ title: 'Usunąć to podejście?', ok: 'Usuń', danger: true })) await deleteAsset(t) }} aria-label="Usuń"><Trash2 size={18} /></button>
           </div>
         ))}
       </section>
@@ -474,7 +474,7 @@ export default function Studio() {
             {m.meta.local && !m.meta.cloud_id
               ? <button className="icon-btn" disabled={copying !== null || cloudFull} onClick={() => void saveToCloud(m)} aria-label="Zapisz kopię w chmurze">{copying === m.id ? <Loader2 size={18} className="spin" /> : <CloudUpload size={18} />}</button>
               : <span className="icon-btn" title={m.meta.local ? 'Telefon + chmura' : 'Tylko w chmurze'} aria-label="Zapisany w chmurze" style={{ color: 'var(--ok)' }}><Cloud size={18} /></span>}
-            <button className="icon-btn" onClick={async () => { if (confirm(m.meta.cloud_id ? 'Usunąć ten master z telefonu i z chmury?' : 'Usunąć ten master?')) { try { await deleteAsset(m); reloadCloud() } catch (e) { toast(errText(e), true) } } }} aria-label="Usuń master"><Trash2 size={18} /></button>
+            <button className="icon-btn" onClick={async () => { if (await ask({ title: m.meta.cloud_id ? 'Usunąć ten master z telefonu i z chmury?' : 'Usunąć ten master?', ok: 'Usuń', danger: true })) { try { await deleteAsset(m); reloadCloud() } catch (e) { toast(errText(e), true) } } }} aria-label="Usuń master"><Trash2 size={18} /></button>
             </div>
           </div>
         ))}
@@ -514,7 +514,7 @@ export default function Studio() {
       <Sheet open={menuOpen} onClose={() => setMenuOpen(false)}>
         <button className="btn block" onClick={async () => { const t = prompt('Nazwa numeru', project?.title); if (t?.trim()) await updateProject(id, { title: t.trim().slice(0, 120) }); setMenuOpen(false) }}><Pencil size={18} />Zmień nazwę</button>
         <div className="spacer" />
-        <button className="btn block danger" onClick={async () => { if (confirm('Usunąć projekt razem z nagraniami?')) { await deleteProject(id); nav('/', { replace: true }) } }}><Trash2 size={18} />Usuń projekt</button>
+        <button className="btn block danger" onClick={async () => { if (await ask({ title: 'Usunąć projekt razem z nagraniami?', text: 'Nagrań, miksów i masterów z tego projektu nie da się odzyskać.', ok: 'Usuń projekt', danger: true })) { await deleteProject(id); nav('/', { replace: true }) } }}><Trash2 size={18} />Usuń projekt</button>
       </Sheet>
     </div>
   )

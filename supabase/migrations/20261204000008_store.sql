@@ -31,7 +31,7 @@ begin
     first_paid_at = coalesce(public.subscriptions.first_paid_at, excluded.first_paid_at);
 
   if p_paid_ref is not null and p_status in ('active', 'grace') then
-    select coalesce((value->>'grant_per_paid_period')::int, 10) into v_grant from public.app_config where key = 'coins';
+    select coalesce((value->>'grant_per_paid_period')::int, 5) into v_grant from public.app_config where key = 'coins';
     if not exists (select 1 from public.coin_ledger where owner_id = p_owner and reason = 'subscription_grant' and ref = p_paid_ref) then
       v_granted := true;
     end if;

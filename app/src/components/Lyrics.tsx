@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Plus, Trash2, Maximize2, Minimize2, Play, Pause, Square, Loader2, Lock, Minus } from 'lucide-react'
 import { listNotes, createNote, saveNote, deleteNote, getProjectLimits, buyProjectSlot, buyCloudProjectSlot, limitError, NOTE_CHARS, type Note, type ProjectLimits } from '../lib/api'
 import { fmtTime } from '../lib/audio'
-import { errText, useData, useToast } from './ui'
+import { ask, errText, useData, useToast } from './ui'
 
 // ---------- ustawienia zapamiętane na urządzeniu ----------
 const LS_COUNT = 'brd-odliczanie'
@@ -70,7 +70,7 @@ export function BuySlot({ projectId, kind, cost, onDone }: { projectId: string; 
   const ok = kind === 'notes' ? 'Dodano miejsce na arkusz' : kind === 'masters' ? 'Dodano miejsce na master' : 'Dodano miejsce w chmurze na kolejny projekt'
   return (
     <button className="btn sm" disabled={busy} onClick={async () => {
-      if (!confirm(`${q} za ${cost} BRD Coin?`)) return
+      if (!(await ask({ title: `${q}?`, text: 'Moneta zostanie pobrana od razu, a miejsce zostaje w projekcie na stałe.', ok: `Dokup za ${cost} coin`, coins: cost }))) return
       setBusy(true)
       try { if (kind === 'cloud_projects') await buyCloudProjectSlot(); else await buyProjectSlot(projectId, kind); toast(ok); onDone() }
       catch (e) { toast(errText(e), true) } finally { setBusy(false) }
@@ -109,7 +109,7 @@ export function LyricsCard({ projectId, api, activeId, setActiveId, onOpen }: { 
           <div className="row small dim" style={{ marginTop: 6 }}>
             <span className="grow">{body.length}/{NOTE_CHARS} znaków</span>
             <button className="small" onClick={() => { const t = prompt('Nazwa arkusza', active.title); if (t?.trim()) void rename(active, t.trim()) }}>Zmień nazwę</button>
-            <button className="icon-btn" onClick={() => { if (confirm(`Usunąć arkusz „${active.title}”?`)) void remove(active) }} aria-label="Usuń arkusz"><Trash2 size={16} /></button>
+            <button className="icon-btn" onClick={async () => { if (await ask({ title: `Usunąć arkusz „${active.title}”?`, text: 'Tekstu nie da się odzyskać.', ok: 'Usuń', danger: true })) void remove(active) }} aria-label="Usuń arkusz"><Trash2 size={16} /></button>
           </div>
         </>
       ) : notes && <p className="muted small" style={{ margin: 0 }}>Dodaj arkusz z tekstem – przy nagrywaniu otworzy się na pełnym ekranie.</p>}

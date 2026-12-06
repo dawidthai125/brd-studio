@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Upload, Play, Pause, Trash2, Sparkles, Music2 } from 'lucide-react'
 import { listAssets, uploadAsset, deleteAsset, assetUrl, BEAT_GEN, type Asset } from '../lib/api'
 import { loadBuffer, fmtTime } from '../lib/audio'
-import { DemoBanner, TopBar, useData, useToast, errText } from '../components/ui'
+import { DemoBanner, TopBar, useData, useToast, errText, ask } from '../components/ui'
 
 export function beatName(a: Asset) { return (a.meta.name as string) || (a.source === 'upload' ? 'Wgrany bit' : 'Bit') }
 export function beatInfo(a: Asset) {
@@ -105,7 +105,7 @@ export default function Beats() {
       {!beats?.length && (
         <div className="empty"><div className="big"><Music2 size={30} /></div>Nie masz jeszcze własnych bitów. Wgraj plik MP3/WAV albo wybierz bit z zakładki Katalog.</div>
       )}
-      {beats?.map((a) => <BeatRow key={a.id} a={a} onDelete={async () => { if (confirm('Usunąć ten bit?')) await deleteAsset(a) }} />)}
+      {beats?.map((a) => <BeatRow key={a.id} a={a} onDelete={async () => { if (await ask({ title: 'Usunąć ten bit?', ok: 'Usuń', danger: true })) await deleteAsset(a) }} />)}
     </div>
   )
 }

@@ -12,7 +12,7 @@ const features = [
   { ic: Wand2, t: 'Master gotowy do wydania', d: 'Głośność i brzmienie jak w streamingu.' },
   { ic: Disc3, t: 'Katalog bitów BRD Studio', d: 'Gotowe bity w cenie subskrypcji – wybierz i nagrywaj.' },
   { ic: FileText, t: 'Tekst na ekranie przy nagrywaniu', d: 'Notatnik w projekcie, odliczanie i płynne przewijanie tekstu.' },
-  { ic: Sparkles, t: '10 BRD Coins co miesiąc', d: BEAT_GEN ? '1 moneta = 1 bit z opisu albo dodatkowe miejsce w projekcie.' : '1 moneta = dodatkowy arkusz tekstu albo master w projekcie.' },
+  { ic: Sparkles, t: '5 BRD Coins co miesiąc', d: BEAT_GEN ? '1 moneta = 1 bit z opisu albo dodatkowe miejsce w projekcie.' : '1 moneta = dodatkowy arkusz tekstu albo master w projekcie.' },
 ]
 
 export default function Paywall() {

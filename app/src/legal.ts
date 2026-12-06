@@ -7,7 +7,7 @@ export const OWNER = {
   nip: '8952035524',
   email: 'dawid.thai@int.pl',
 }
-export const UPDATED = '4 grudnia 2026'
+export const UPDATED = '6 grudnia 2026'
 
 export type Doc = { title: string; sections: [string, string[]][] }
 
@@ -20,7 +20,7 @@ export const TERMS: Doc = {
     ]],
     ['2. Co robi aplikacja', [
       'BRD Studio służy do nagrywania wokalu na bicie, miksu, strojenia wokalu BRD TUNE i masteringu. W aplikacji jest katalog bitów BRD Studio; możesz też wgrać własny bit.',
-      'Generowanie bitów z opisu udostępnimy w późniejszej wersji aplikacji. Do tego czasu nie sprzedajemy pakietów BRD Coins.',
+      'Generowanie bitów z opisu udostępnimy w późniejszej wersji aplikacji.',
       'Do korzystania potrzebne jest konto (e-mail, Apple albo Google) i urządzenie z mikrofonem.',
     ]],
     ['3. Subskrypcja', [
@@ -30,8 +30,8 @@ export const TERMS: Doc = {
       'Zwroty płatności rozpatruje sklep (Apple lub Google) według swoich zasad.',
     ]],
     ['4. BRD Coins', [
-      'BRD Coins to jednostki w aplikacji do generowania bitów: 1 moneta = 1 wygenerowany bit. Ten punkt stosuje się od chwili udostępnienia generowania bitów.',
-      'Za każdy opłacony miesiąc subskrypcji dostajesz 10 BRD Coins. W okresie próbnym monety nie są przyznawane.',
+      'BRD Coins to jednostki w aplikacji. 1 moneta daje dodatkowe miejsce w projekcie (arkusz tekstu albo master) lub kopię mastera w chmurze dla kolejnego projektu. Po udostępnieniu generowania bitów 1 moneta = 1 wygenerowany bit.',
+      'Za każdy opłacony miesiąc subskrypcji dostajesz 5 BRD Coins. W okresie próbnym monety nie są przyznawane.',
       'Z aktywną subskrypcją możesz dokupić pakiety: 10 BRD Coins za 14,99 zł albo 50 BRD Coins za 39,99 zł.',
       'Monety nie mają wartości pieniężnej, nie podlegają wymianie na pieniądze ani przeniesieniu na inne konto. Przepadają przy usunięciu konta.',
       'Jeśli generowanie bitu się nie uda, moneta wraca automatycznie.',
