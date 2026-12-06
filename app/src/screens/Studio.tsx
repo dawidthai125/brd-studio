@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Download, Wand2, Loader2, MoreHorizontal, Pencil, Music2, Disc3, Cloud, CloudUpload, Smartphone, Film } from 'lucide-react'
@@ -733,7 +734,7 @@ export default function Studio() {
           setBackupBusy(true)
           try { const { blob, name } = await exportProject(id); await download(blob, name, toast) } catch (e) { toast(errText(e), true) } finally { setBackupBusy(false) }
         }}>{backupBusy ? <Loader2 size={18} className="spin" /> : <Download size={18} />}Zapisz kopię projektu</button>
-        <p className="small dim" style={{ margin: '6px 0 0' }}>Jeden plik z nagraniami, tekstami i ustawieniami. Zapisz go w Plikach, iCloud albo na Dysku Google – wczytasz go na liście projektów, także na innym telefonie.</p>
+        <p className="small dim" style={{ margin: '6px 0 0' }}>Jeden plik z nagraniami, tekstami i ustawieniami. {Capacitor.getPlatform() === 'android' ? 'Wyślij go na Dysk Google, przez Quick Share albo w komunikatorze' : 'Zapisz go w Plikach, iCloud albo na Dysku Google'} – wczytasz go na liście projektów, także na innym telefonie.</p>
         <div className="spacer" />
         <button className="btn block danger" onClick={async () => {
           const st = await getTrialStatus().catch(() => null)
