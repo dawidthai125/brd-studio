@@ -7,9 +7,34 @@ import { delaySeconds, type DelayDiv, type VocalStyle } from './tracks'
 
 let ctx: AudioContext | null = null
 export function audioCtx(): AudioContext {
-  if (!ctx) ctx = new AudioContext({ latencyHint: 'interactive' })
-  if (ctx.state === 'suspended') void ctx.resume()
+  if (!ctx || ctx.state === 'closed') ctx = new AudioContext({ latencyHint: 'interactive' })
+  // iOS: oprócz 'suspended' jest też 'interrupted' (po rozmowie, Siri, innej aplikacji) – wznawiamy każdy stan poza 'running'.
+  if ((ctx.state as string) !== 'running') void ctx.resume().catch(() => {})
   return ctx
+}
+
+// Sesja audio iOS (WKWebView 16.4+). Domyślnie Web Audio gra jako „ambient”: przełącznik wyciszenia iPhone'a go ucisza,
+// a po nagrywaniu ('play-and-record') dźwięk idzie do słuchawki rozmów – bit jest prawie niesłyszalny.
+type Nav = Navigator & { audioSession?: { type: string } }
+export function setAudioSession(type: 'playback' | 'play-and-record') {
+  const s = (navigator as Nav).audioSession
+  if (s && s.type !== type) { try { s.type = type } catch { /* starszy system */ } }
+}
+// Starszy iOS bez navigator.audioSession: krótki cichy <audio> odtworzony w geście przełącza sesję na odtwarzanie,
+// więc Web Audio gra także przy włączonym przełączniku wyciszenia.
+let unlockedIOS = false
+const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.userAgent.includes('Macintosh') && 'ontouchend' in document)
+function unlockIOS() {
+  if (unlockedIOS || (navigator as Nav).audioSession || !isIOS()) return
+  unlockedIOS = true
+  const a = new Audio(URL.createObjectURL(toWav(new AudioBuffer({ numberOfChannels: 1, length: 4410, sampleRate: 44100 }))))
+  a.setAttribute('playsinline', '')
+  void a.play().catch(() => { unlockedIOS = false })
+}
+// Przed każdym odsłuchem (w geście użytkownika): sesja „odtwarzanie” i wznowiony kontekst.
+export function playbackCtx(): AudioContext {
+  setAudioSession('playback'); unlockIOS()
+  return audioCtx()
 }
 
 const cache = new Map<string, Promise<AudioBuffer>>()
@@ -226,7 +251,7 @@ export class Player {
 
   play(beat: AudioBuffer | null, vocal: AudioBuffer | null, mix: MixSettings, from = 0, extras: MixExtra[] = []) {
     this.stop()
-    const c = audioCtx()
+    const c = playbackCtx()
     const t = c.currentTime + 0.05
     // Ogranicznik na wyjściu odsłuchu: głośny wokal + bit nie przesterują głośnika (eksport ma osobne ściszenie, fitPeak).
     const out = c.createDynamicsCompressor()
@@ -247,7 +272,7 @@ export class Player {
   private loopLen = 0
   playLoop(buf: AudioBuffer, from: number) {
     this.stop()
-    const c = audioCtx(), t = c.currentTime + 0.05
+    const c = playbackCtx(), t = c.currentTime + 0.05
     const s = c.createBufferSource(); s.buffer = buf; s.loop = true
     s.connect(c.destination); s.start(t)
     this.nodes = [s]; this.startedAt = t; this.offset = from; this.loopLen = buf.duration; this.playing = true
@@ -302,8 +327,7 @@ class Capture {
 
   async open() {
     // iOS (Safari 16.4+/WKWebView): sesja nagrywania z odtwarzaniem, żeby dźwięk nie szedł do słuchawki rozmów
-    const nav = navigator as Navigator & { audioSession?: { type: string } }
-    if (nav.audioSession) nav.audioSession.type = 'play-and-record'
+    setAudioSession('play-and-record')
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
     })
@@ -334,7 +358,10 @@ class Capture {
     const s = this.stream?.getAudioTracks()[0]?.getSettings() as MediaTrackSettings & { latency?: number } | undefined
     return s?.latency ?? 0.01
   }
-  close() { this.stream?.getTracks().forEach((t) => t.stop()); this.stream = null; this.node?.disconnect(); this.node = null; this.analyser = null }
+  close() {
+    this.stream?.getTracks().forEach((t) => t.stop()); this.stream = null; this.node?.disconnect(); this.node = null; this.analyser = null
+    setAudioSession('playback') // po nagraniu dźwięk wraca na głośnik, nie do słuchawki rozmów (iOS)
+  }
 }
 
 const outLatency = (c: AudioContext) => (c.baseLatency || 0) + ((c as AudioContext & { outputLatency?: number }).outputLatency || 0)
