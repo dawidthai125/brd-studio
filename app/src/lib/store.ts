@@ -8,7 +8,9 @@ export const IOS = Capacitor.getPlatform() === 'ios'
 export const NATIVE = Capacitor.isNativePlatform()
 export const SUB_ID = IOS ? 'brd_studio_monthly' : 'brd_studio'
 const ANDROID_BASE_PLAN = 'monthly' // identyfikator planu podstawowego w Google Play Console
-const isSub = (id: string) => id === 'brd_studio_monthly' || id === 'brd_studio'
+const isSub = (id: string) => id === 'brd_studio_monthly' || id === 'brd_studio_yearly' || id === 'brd_studio'
+// Plan roczny: iOS – osobny produkt w tej samej grupie; Android – plan bazowy „yearly” produktu brd_studio.
+const YEARLY_IOS = 'brd_studio_yearly', ANDROID_YEARLY_PLAN = 'yearly'
 
 async function userId(): Promise<string> {
   const { data } = await supabase!.auth.getUser()
@@ -49,15 +51,16 @@ function cancelled(e: unknown) {
 
 export class PurchaseCancelled extends Error {}
 
-export async function purchase(productId: string): Promise<void> {
+export async function purchase(productId: string, plan: 'monthly' | 'yearly' = 'monthly'): Promise<void> {
   if (!NATIVE) throw new Error('Zakup działa w aplikacji BRD Studio na telefonie.')
   const sub = isSub(productId)
+  if (sub && plan === 'yearly' && IOS) productId = YEARLY_IOS
   let t: Transaction
   try {
     t = await NativePurchases.purchaseProduct({
       productIdentifier: productId,
       productType: sub ? PURCHASE_TYPE.SUBS : PURCHASE_TYPE.INAPP,
-      planIdentifier: sub && !IOS ? ANDROID_BASE_PLAN : undefined,
+      planIdentifier: sub && !IOS ? (plan === 'yearly' ? ANDROID_YEARLY_PLAN : ANDROID_BASE_PLAN) : undefined,
       appAccountToken: await userId(),
       isConsumable: !sub,
       autoAcknowledgePurchases: false,

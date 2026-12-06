@@ -1,6 +1,7 @@
 import { removeBleed } from './bleed'
 import { clipStats, hasClip, isClipped } from './levels'
 import { vocalEq } from './spectrum'
+import { delaySeconds, type DelayDiv, type VocalStyle } from './tracks'
 // Silnik audio w przeglądarce/WebView: odtwarzanie, nagrywanie z bitem, miks i eksport WAV.
 // Nagrywanie: AudioWorklet (WAV bez strat), synchronizacja z bitem co do próbki, kalibracja opóźnienia.
 
@@ -12,8 +13,9 @@ export function audioCtx(): AudioContext {
 }
 
 const cache = new Map<string, Promise<AudioBuffer>>()
-export function loadBuffer(src: string | Blob): Promise<AudioBuffer> {
-  const k = typeof src === 'string' ? src : ''
+// cache = false dla nagrań (dużo i duże) – w pamięci zostaje tylko to, co jest w użyciu.
+export function loadBuffer(src: string | Blob, keep = true): Promise<AudioBuffer> {
+  const k = typeof src === 'string' && keep ? src : ''
   if (k && cache.has(k)) return cache.get(k)!
   const p = (async () => {
     const data = typeof src === 'string' ? await (await fetch(src)).arrayBuffer() : await src.arrayBuffer()
@@ -41,8 +43,18 @@ export interface MixSettings {
   tune: boolean; tuneSpeed: 'natural' | 'hard'; tuneKey: string // 'auto' | 'chromatic' | np. 'E minor'
   duck: boolean // ściszanie bitu pod wokalem
   reverb: number // pogłos wokalu 0–0,5 (udział efektu)
+  style: VocalStyle // preset efektów: 'auto' = dobór z głosu i tempa bitu
+  delay: number // delay do tempa bitu 0–0,4
+  delayDiv: DelayDiv
+  double: number // dubel (podwojenie głównego wokalu) 0–0,6
+  harmony: number // harmonie BRD TUNE 0–0,6
+  bpm?: number | null // tempo bitu (nie zapisywane – z projektu albo z analizy)
 }
-export const defaultMix: MixSettings = { beatGain: 0.8, vocalGain: 1, vocalOffset: 0, polish: true, tune: false, tuneSpeed: 'natural', tuneKey: 'auto', duck: true, reverb: 0.12 }
+export const defaultMix: MixSettings = { beatGain: 0.8, vocalGain: 1, vocalOffset: 0, polish: true, tune: false, tuneSpeed: 'natural', tuneKey: 'auto', duck: true, reverb: 0.12,
+  style: 'auto', delay: 0, delayDiv: '1/8', double: 0, harmony: 0 }
+
+// Dodatkowa ścieżka w miksie (dubel, adliby, chórki, harmonie): gotowy bufor wyrównany do bitu.
+export interface MixExtra { buf: AudioBuffer; gain: number; pan: number; send: number; delay?: number }
 
 // DynamicsCompressor w Web Audio dodaje stały makeup gain = (1 / wzmocnienie przy 0 dBFS)^0,6. Przy knee 0:
 // wzmocnienie przy 0 dBFS = T·(1 − 1/R) dB. Do de-essera musi być skompensowany, inaczej podbija górę pasma.
@@ -52,7 +64,7 @@ const COMPRESSOR_LOOKAHEAD_S = 0.006
 const dbGain = (c: BaseAudioContext, db: number) => { const g = c.createGain(); g.gain.value = Math.pow(10, db / 20); return g }
 
 // Prosty łańcuch wokalu: filtr dołu, obecność, kompresja. Ten sam online (odsłuch) i offline (eksport).
-function vocalChain(c: BaseAudioContext, input: AudioNode, polish: boolean, vocal: AudioBuffer): AudioNode {
+export function vocalChain(c: BaseAudioContext, input: AudioNode, polish: boolean, vocal: AudioBuffer): AudioNode {
   if (!polish) return input
   const eq = vocalEq(vocal)
   // Q domyślne (1) to w Web Audio 1 dB rezonansu: filtr podbijał 110–200 Hz o ok. 1,9 dB zamiast je łagodnie ściszać.
@@ -117,7 +129,7 @@ function duckCurve(v: AudioBuffer, offset: number, from: number, beatDur: number
 }
 
 // Wspólny graf miksu (odsłuch i eksport): bit (z duckingiem), wokal (łańcuch, suwak, pogłos).
-function mixGraph(c: BaseAudioContext, out: AudioNode, beat: AudioBuffer | null, vocal: AudioBuffer | null, mix: MixSettings, t: number, from: number): AudioScheduledSourceNode[] {
+function mixGraph(c: BaseAudioContext, out: AudioNode, beat: AudioBuffer | null, vocal: AudioBuffer | null, mix: MixSettings, t: number, from: number, extras: MixExtra[] = []): AudioScheduledSourceNode[] {
   const nodes: AudioScheduledSourceNode[] = []
   if (beat && from < beat.duration) {
     const s = c.createBufferSource(); s.buffer = beat
@@ -125,21 +137,66 @@ function mixGraph(c: BaseAudioContext, out: AudioNode, beat: AudioBuffer | null,
     if (mix.duck && vocal) g.gain.setValueCurveAtTime(duckCurve(vocal, mix.vocalOffset, from, beat.duration, mix.beatGain), t, beat.duration - from)
     s.connect(g).connect(out); s.start(t, from); nodes.push(s)
   }
+  // wspólny pogłos dla wszystkich wokali
+  let rev: AudioNode | null = null
+  if (mix.reverb > 0 && (vocal || extras.length)) {
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 250; hp.Q.value = BUTTERWORTH_Q_DB
+    const cv = c.createConvolver(); cv.normalize = true; cv.buffer = impulse(c)
+    const wet = c.createGain(); wet.gain.value = mix.reverb
+    hp.connect(cv).connect(wet).connect(out); rev = hp
+  }
+  const startVocal = (s: AudioBufferSourceNode, extra = 0) => {
+    const vStart = from - mix.vocalOffset - extra
+    if (vStart >= 0) s.start(t, vStart); else s.start(t - vStart, 0)
+    nodes.push(s)
+  }
   if (vocal) {
     const s = c.createBufferSource(); s.buffer = vocal
     const g = c.createGain(); g.gain.value = mix.vocalGain
     vocalChain(c, s, mix.polish, vocal).connect(g).connect(out)
-    if (mix.reverb > 0) {
-      const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 250; hp.Q.value = BUTTERWORTH_Q_DB
-      const cv = c.createConvolver(); cv.normalize = true; cv.buffer = impulse(c)
-      const wet = c.createGain(); wet.gain.value = mix.reverb
-      g.connect(hp).connect(cv).connect(wet).connect(out)
+    if (rev) g.connect(rev)
+    // delay do tempa bitu: echo z wygasaniem, przycięte pasmo (nie zamula miksu)
+    if (mix.delay > 0 && mix.bpm) {
+      const dl = c.createDelay(2); dl.delayTime.value = Math.min(1.9, delaySeconds(mix.bpm, mix.delayDiv))
+      const fb = c.createGain(); fb.gain.value = 0.32
+      const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 400; hp.Q.value = BUTTERWORTH_Q_DB
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 4500; lp.Q.value = BUTTERWORTH_Q_DB
+      const wet = c.createGain(); wet.gain.value = mix.delay
+      g.connect(dl).connect(hp).connect(lp); lp.connect(fb).connect(dl); lp.connect(wet).connect(out)
     }
-    const vStart = from - mix.vocalOffset
-    if (vStart >= 0) s.start(t, vStart); else s.start(t - vStart, 0)
-    nodes.push(s)
+    // dubel: dwie kopie z lekko pływającym opóźnieniem (12–25 ms), rozsunięte w stereo
+    if (mix.double > 0) {
+      for (const [base, rate, pan] of [[0.014, 0.53, -0.7], [0.022, 0.71, 0.7]] as const) {
+        const dl = c.createDelay(0.1); dl.delayTime.value = base
+        const lfo = c.createOscillator(); lfo.frequency.value = rate
+        const depth = c.createGain(); depth.gain.value = 0.0025
+        lfo.connect(depth).connect(dl.delayTime); lfo.start(t)
+        const dg = c.createGain(); dg.gain.value = mix.double * 0.6
+        const p = c.createStereoPanner(); p.pan.value = pan
+        g.connect(dl).connect(dg).connect(p).connect(out)
+        nodes.push(lfo)
+      }
+    }
+    startVocal(s)
+  }
+  for (const e of extras) {
+    const s = c.createBufferSource(); s.buffer = e.buf
+    const g = c.createGain(); g.gain.value = mix.vocalGain * e.gain
+    const p = c.createStereoPanner(); p.pan.value = e.pan
+    s.connect(g).connect(p).connect(out)
+    if (rev && e.send > 0) { const sg = c.createGain(); sg.gain.value = e.send; g.connect(sg).connect(rev) }
+    startVocal(s, e.delay ?? 0)
   }
   return nodes
+}
+
+// Ścieżka po łańcuchu „Wygładzenia” jako gotowy bufor – wiele ścieżek gra potem bez obciążania procesora.
+export async function bakeVocal(buf: AudioBuffer, polish: boolean): Promise<AudioBuffer> {
+  if (!polish) return buf
+  const c = new OfflineAudioContext(1, buf.length, buf.sampleRate)
+  const s = c.createBufferSource(); s.buffer = buf
+  vocalChain(c, s, true, buf).connect(c.destination); s.start(0)
+  return c.startRendering()
 }
 
 // Twarde zabezpieczenie wyjścia: nic powyżej ±0,98 (−0,18 dBFS) nie trafia do głośnika.
@@ -167,7 +224,7 @@ export class Player {
   playing = false
   onEnd?: () => void
 
-  play(beat: AudioBuffer | null, vocal: AudioBuffer | null, mix: MixSettings, from = 0) {
+  play(beat: AudioBuffer | null, vocal: AudioBuffer | null, mix: MixSettings, from = 0, extras: MixExtra[] = []) {
     this.stop()
     const c = audioCtx()
     const t = c.currentTime + 0.05
@@ -177,13 +234,29 @@ export class Player {
     // (pomiar Samsung, suwak 400). Za nim twarde zabezpieczenie na −0,18 dBFS dla resztek przerzutów.
     out.threshold.value = -6; out.knee.value = 0; out.ratio.value = 20; out.attack.value = 0.001; out.release.value = 0.1
     out.connect(safetyClip(c)).connect(c.destination)
-    this.nodes = mixGraph(c, out, beat, vocal, mix, t, from)
+    this.nodes = mixGraph(c, out, beat, vocal, mix, t, from, extras)
     // Koniec odtwarzania = koniec wszystkich ścieżek (wokal bywa krótszy niż bit i kończy się pierwszy).
-    let left = this.nodes.length
-    this.nodes.forEach((n) => { n.onended = () => { if (--left === 0 && this.playing) { this.playing = false; this.offset = 0; this.onEnd?.() } } })
+    this.nodes.filter((n) => n instanceof OscillatorNode).forEach((n) => n.stop(t + Math.max(beat?.duration ?? 0, vocal?.duration ?? 0, ...extras.map((e) => e.buf.duration)) - from + 3))
+    this.loopLen = 0
+    const srcs = this.nodes.filter((n) => n instanceof AudioBufferSourceNode)
+    let left = srcs.length
+    srcs.forEach((n) => { n.onended = () => { if (--left === 0 && this.playing) { this.playing = false; this.offset = 0; this.onEnd?.() } } })
     this.startedAt = t; this.offset = from; this.playing = true
   }
-  position(): number { return this.playing ? this.offset + (audioCtx().currentTime - this.startedAt) : this.offset }
+  // Pętla fragmentu: gotowy fragment miksu gra w kółko; position() liczy czas bitu od `from`.
+  private loopLen = 0
+  playLoop(buf: AudioBuffer, from: number) {
+    this.stop()
+    const c = audioCtx(), t = c.currentTime + 0.05
+    const s = c.createBufferSource(); s.buffer = buf; s.loop = true
+    s.connect(c.destination); s.start(t)
+    this.nodes = [s]; this.startedAt = t; this.offset = from; this.loopLen = buf.duration; this.playing = true
+  }
+  position(): number {
+    if (!this.playing) return this.offset
+    const el = audioCtx().currentTime - this.startedAt
+    return this.offset + (this.loopLen ? el % this.loopLen : el)
+  }
   stop() {
     this.nodes.forEach((n) => { n.onended = null; try { n.stop() } catch { /* już zatrzymany */ } })
     this.nodes = []; this.playing = false
@@ -287,26 +360,39 @@ export class Recorder {
     return Math.min(1, Math.sqrt(s / d.length) * 4)
   }
 
-  start(beat: AudioBuffer | null, beatGain: number) {
+  // from: od której sekundy bitu nagrywać (dogrywka); cue: wokal słyszany przed miejscem dogrywki (do sekundy `until`).
+  start(beat: AudioBuffer | null, beatGain: number, from = 0, cue?: { buf: AudioBuffer; offset: number; until: number; gain: number }) {
     if (!this.cap.stream) throw new Error('Mikrofon nie jest otwarty')
     const c = audioCtx()
     const t0 = c.currentTime + 0.15
     this.t0Frame = Math.round(t0 * c.sampleRate)
     this.latency = calibratedLatency() ?? outLatency(c) + this.cap.inputLatency()
     this.cap.start()
+    this.cueNode = null
     if (beat) {
       const s = c.createBufferSource(); s.buffer = beat
       const g = c.createGain(); g.gain.value = beatGain
-      s.connect(g).connect(c.destination); s.start(t0); this.beatNode = s
-      // odniesienie do usuwania przecieku: bit w mono z tą samą głośnością
-      const ref = new Float32Array(beat.length)
-      for (let ch = 0; ch < beat.numberOfChannels; ch++) { const d = beat.getChannelData(ch); for (let i = 0; i < d.length; i++) ref[i] += (d[i] * beatGain) / beat.numberOfChannels }
+      s.connect(g).connect(c.destination); s.start(t0, Math.max(0, from)); this.beatNode = s
+      // odniesienie do usuwania przecieku: bit w mono z tą samą głośnością, od miejsca startu
+      const off = Math.round(Math.max(0, from) * beat.sampleRate)
+      const ref = new Float32Array(Math.max(0, beat.length - off))
+      for (let ch = 0; ch < beat.numberOfChannels; ch++) { const d = beat.getChannelData(ch); for (let i = 0; i < ref.length; i++) ref[i] += (d[i + off] * beatGain) / beat.numberOfChannels }
       this.beatRef = beat.sampleRate === c.sampleRate ? ref : null
     } else this.beatRef = null
+    if (cue && cue.until > from) {
+      const s = c.createBufferSource(); s.buffer = cue.buf
+      const g = c.createGain(); g.gain.value = cue.gain
+      s.connect(g).connect(c.destination)
+      const at = from - cue.offset
+      if (at >= 0) s.start(t0, at); else s.start(t0 - at, 0)
+      s.stop(t0 + (cue.until - from)); this.cueNode = s
+    }
   }
+  private cueNode: AudioBufferSourceNode | null = null
 
   async stop(): Promise<Blob> {
     try { this.beatNode?.stop() } catch { /* koniec bitu */ }
+    try { this.cueNode?.stop() } catch { /* już zatrzymany */ }
     let pcm = await this.cap.stop(this.t0Frame)
     const c = audioCtx()
     this.bleedDb = 0
@@ -371,11 +457,15 @@ export async function calibrateLatency(): Promise<number> {
 }
 export function clearCalibration() { localStorage.removeItem(CAL_KEY) }
 
-export async function renderMix(beat: AudioBuffer | null, vocal: AudioBuffer | null, mix: MixSettings): Promise<AudioBuffer> {
+export async function renderMix(beat: AudioBuffer | null, vocal: AudioBuffer | null, mix: MixSettings, extras: MixExtra[] = [], range?: { from: number; to: number }): Promise<AudioBuffer> {
   const sr = 48000
-  const dur = Math.max(beat?.duration ?? 0, (vocal?.duration ?? 0) + Math.max(0, mix.vocalOffset)) + 0.5
-  const c = new OfflineAudioContext(2, Math.ceil(dur * sr), sr)
-  mixGraph(c, c.destination, beat, vocal, mix, 0, 0)
+  const dur = range ? range.to - range.from : Math.max(beat?.duration ?? 0, ...[vocal, ...extras.map((e) => e.buf)].map((b) => (b?.duration ?? 0) + Math.max(0, mix.vocalOffset))) + 0.5
+  const c = new OfflineAudioContext(2, Math.max(1, Math.ceil(dur * sr)), sr)
+  // w pętli też ogranicznik jak w odsłuchu (fragment gra bez dalszej obróbki)
+  let out: AudioNode = c.destination
+  if (range) { const lim = c.createDynamicsCompressor(); lim.threshold.value = -6; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.1; lim.connect(c.destination); out = lim }
+  const nodes = mixGraph(c, out, beat, vocal, mix, 0, range?.from ?? 0, extras)
+  nodes.filter((n) => n instanceof OscillatorNode).forEach((n) => n.stop(dur))
   return c.startRendering()
 }
 
@@ -434,6 +524,28 @@ export async function synthDemoBeat(bpm: number, minor: boolean, seconds = 32): 
     }
   }
   return toWav(await c.startRendering())
+}
+
+// Test wydajności telefonu: N ścieżek wokalu po `seconds` s – przygotowanie każdej (łańcuch „Wygładzenia”)
+// i złożenie miksu. Mierzy czas i sprawdza, czy pamięć wystarcza. speed = ile razy szybciej niż czas rzeczywisty.
+export interface PerfResult { tracks: number; seconds: number; bakeS: number; mixS: number; speed: number; mb: number }
+export async function perfTracks(tracks: number, seconds = 180): Promise<PerfResult> {
+  const sr = 48000, len = sr * seconds
+  const src = new AudioBuffer({ numberOfChannels: 1, length: len, sampleRate: sr })
+  const d = src.getChannelData(0)
+  for (let i = 0; i < len; i++) d[i] = 0.3 * Math.sin((2 * Math.PI * (180 + (i % 7)) * i) / sr) * (0.5 + 0.5 * Math.sin((2 * Math.PI * 2 * i) / sr)) + 0.02 * (Math.random() - 0.5)
+  const t0 = performance.now()
+  const extras: MixExtra[] = []
+  for (let k = 0; k < tracks; k++) {
+    extras.push({ buf: await bakeVocal(src, true), gain: 0.6, pan: ((k % 5) - 2) / 3, send: 1 })
+    await new Promise((r) => setTimeout(r, 0))
+  }
+  const t1 = performance.now()
+  await renderMix(null, src, { ...defaultMix, reverb: 0.15, double: 0.3, delay: 0.1, bpm: 120 }, extras)
+  const t2 = performance.now()
+  const bakeS = (t1 - t0) / 1000, mixS = (t2 - t1) / 1000
+  return { tracks, seconds, bakeS: Math.round(bakeS * 10) / 10, mixS: Math.round(mixS * 10) / 10, speed: Math.round((seconds / Math.max(0.01, mixS)) * 10) / 10,
+    mb: Math.round(((tracks + 1) * len * 4 + 2 * (len + sr) * 4) / 1e6) }
 }
 
 export function fmtTime(s: number): string {

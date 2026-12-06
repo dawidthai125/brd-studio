@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Download, Wand2, Loader2, MoreHorizontal, Pencil, Music2, Disc3, Cloud, CloudUpload, Smartphone } from 'lucide-react'
-import { getProject, updateProject, deleteProject, listAssets, listCatalog, setProjectBeat, uploadAsset, deleteAsset, assetUrl, limitError, cloudCopy, getCloudLimits, BEAT_GEN, type Asset } from '../lib/api'
+import { getProject, updateProject, deleteProject, listAssets, listCatalog, setProjectBeat, uploadAsset, deleteAsset, assetUrl, limitError, cloudCopy, getCloudLimits, BEAT_GEN, type Asset,
+  listTracks, createTrack, updateTrack, deleteTrack, updateAssetMeta, getTrialStatus, trialClaim, getMasterWeek, masterUse, MAIN_TRACK, type Track, type TrackRole } from '../lib/api'
 import { useNotes, LyricsCard, Prompter, BuySlot, countdownSecs, setCountdownSecs, openLyricsOnRec, setOpenLyricsOnRec } from '../components/Lyrics'
-import { Player, Recorder, removeBleedOn, setRemoveBleed, calibrateLatency, calibratedLatency, clearCalibration, loadBuffer, vocalAfterChain, DUCK_DB, peaks, renderMix, toWav, fmtTime, defaultMix, type MixSettings } from '../lib/audio'
+import { Player, Recorder, removeBleedOn, setRemoveBleed, calibrateLatency, calibratedLatency, clearCalibration, loadBuffer, vocalAfterChain, DUCK_DB, peaks, renderMix, toWav, fmtTime, defaultMix, bakeVocal, type MixSettings, type MixExtra } from '../lib/audio'
+import { compose, estimateBpm, sungRatio, autoStyle, harmonize, STYLES, STYLE_NAMES, type Piece } from '../lib/tracks'
+import { TrackChips, TrackMixer, FragmentPanel, StylePanel, type Fragment } from '../components/Tracks'
 import { master as runMaster } from '../lib/master'
 import { vocalEq } from '../lib/spectrum'
 import { neededVocalGain, tooQuiet, VOCAL_GAIN_MAX, mono, fitPeak } from '../lib/levels'
@@ -37,35 +40,79 @@ export default function Studio() {
   const [catalog] = useData(() => listCatalog())
 
   const beat = useMemo(() => (project?.catalog_beat_id ? catalog?.find((a) => a.id === project.catalog_beat_id) : allBeats?.find((a) => a.id === project?.beat_asset_id)) ?? null, [allBeats, catalog, project])
-  const takes = useMemo(() => assets?.filter((a) => a.kind === 'take') ?? [], [assets])
+  // ścieżki wokalu: główna (zawsze) + dodatkowe z bazy; nagranie należy do ścieżki meta.track
+  const allTakes = useMemo(() => assets?.filter((a) => a.kind === 'take') ?? [], [assets])
+  const [tracksData, reloadTracks] = useData(() => listTracks(id), [id])
+  const [trackEdits, setTrackEdits] = useState<Record<string, Partial<Track>>>({})
+  const tracks = useMemo(() => (tracksData ?? []).map((t) => ({ ...t, ...trackEdits[t.id] })), [tracksData, trackEdits])
+  const [curTrack, setCurTrack] = useState<string>(MAIN_TRACK)
+  useEffect(() => { if (curTrack !== MAIN_TRACK && tracksData && !tracksData.some((t) => t.id === curTrack)) setCurTrack(MAIN_TRACK) }, [tracksData, curTrack])
+  const takesOf = (tid: string) => allTakes.filter((t) => String(t.meta.track ?? MAIN_TRACK) === tid)
+  const takes = useMemo(() => allTakes.filter((t) => String(t.meta.track ?? MAIN_TRACK) === MAIN_TRACK), [allTakes])
   const masters = useMemo(() => assets?.filter((a) => a.kind === 'master') ?? [], [assets])
   const [mainId, setMainId] = useState<string | null>(() => localStorage.getItem(mainKey(id)))
-  const mainTake = takes.find((t) => t.id === mainId) ?? takes[0] ?? null
+  // pełne podejście = baza ścieżki; dogrywki (meta.punch) nakładają się na nią w swoich fragmentach
+  const fullOf = (list: Asset[]) => list.filter((t) => !t.meta.punch)
+  const punchesOf = (list: Asset[]) => list.filter((t) => t.meta.punch && t.meta.active !== false).sort((a, b) => a.created_at.localeCompare(b.created_at))
+  const mainTake = fullOf(takes).find((t) => t.id === mainId) ?? fullOf(takes)[0] ?? null
+  const mainPunches = punchesOf(takes)
+  const mainSig = [mainTake?.id ?? '', ...mainPunches.map((p) => p.id)].join('+')
   const mainTakeId = useRef<string | null>(null)
   mainTakeId.current = mainTake?.id ?? null
+  const baseKey = (tid: string) => `brd-track-base-${tid}`
+  const [baseTick, setBaseTick] = useState(0)
+  const trackBase = (tid: string) => { void baseTick; const f = fullOf(takesOf(tid)); return f.find((t) => t.id === localStorage.getItem(baseKey(tid))) ?? f[0] ?? null }
+  const trackSig = (tid: string) => [trackBase(tid)?.id ?? '', ...punchesOf(takesOf(tid)).map((p) => p.id)].join('+')
 
   // bufory audio
   const [beatBuf, setBeatBuf] = useState<AudioBuffer | null>(null)
   const [vocBuf, setVocBuf] = useState<AudioBuffer | null>(null)
   useEffect(() => { setBeatBuf(null); if (beat) assetUrl(beat).then((u) => { if (u) return loadBuffer(u).then(setBeatBuf) }).catch(() => toast('Nie udało się wczytać bitu', true)) }, [beat?.id]) // eslint-disable-line react-hooks/exhaustive-deps
-  // vocBufFor: id podejścia, z którego pochodzi vocBuf (po zmianie podejścia stary bufor jest jeszcze przez chwilę w stanie)
-  const vocBufFor = useRef<string | null>(null)
+  // Bufory nagrań w użyciu (baza + dogrywki każdej ścieżki); niepotrzebne są zwalniane z pamięci.
+  const bufCache = useRef(new Map<string, AudioBuffer>())
+  const [bufTick, setBufTick] = useState(0)
+  const activeTracks = tracks.filter((t) => !t.muted)
+  const needIds = [...mainSig.split('+'), ...activeTracks.flatMap((t) => trackSig(t.id).split('+'))].filter(Boolean)
+  const needSig = needIds.join(',')
   useEffect(() => {
-    setVocBuf(null); vocBufFor.current = null
-    const tid = mainTake?.id
-    if (mainTake) assetUrl(mainTake).then((u) => { if (u) return loadBuffer(u).then((b) => { if (tid !== mainTakeId.current) return; vocBufFor.current = tid ?? null; setVocBuf(b) }) }).catch(() => {})
-  }, [mainTake?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+    let live = true
+    const m = bufCache.current
+    for (const k of [...m.keys()]) if (!needIds.includes(k)) m.delete(k)
+    const missing = allTakes.filter((t) => needIds.includes(t.id) && !m.has(t.id))
+    if (!missing.length) { setBufTick((x) => x + 1); return }
+    Promise.all(missing.map((t) => assetUrl(t).then((u) => (u ? loadBuffer(u, false) : null)).then((b) => { if (b) m.set(t.id, b) }).catch(() => {})))
+      .then(() => { if (live) setBufTick((x) => x + 1) })
+    return () => { live = false }
+  }, [needSig, allTakes.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  const piece = (t: Asset): Piece => ({ buf: bufCache.current.get(t.id)!, at: Number(t.meta.at ?? 0), latency: Number(t.meta.latency ?? 0), range: t.meta.punch as Piece['range'] })
+  const composeTrack = (base: Asset | null, punches: Asset[]) => {
+    const all = [base, ...punches].filter(Boolean) as Asset[]
+    if (!all.length || !all.every((t) => bufCache.current.has(t.id))) return null
+    return compose(base ? piece(base) : null, punches.map(piece), bufCache.current.get(all[0].id)!.sampleRate)
+  }
+  // główny wokal złożony z podejścia i dogrywek (opóźnienie sprzętu już odjęte)
+  const [mainComp, setMainComp] = useState<{ sig: string; buf: AudioBuffer } | null>(null)
+  useEffect(() => {
+    if (!mainSig.replace(/\+/g, '')) { setMainComp(null); return }
+    const b = composeTrack(mainTake, mainPunches)
+    if (b) setMainComp({ sig: mainSig, buf: b })
+  }, [mainSig, bufTick]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setVocBuf(mainComp?.sig === mainSig ? mainComp.buf : null) }, [mainComp, mainSig])
   const beatPeaks = useMemo(() => (beatBuf ? peaks(beatBuf, 72) : null), [beatBuf])
 
   // miks
   const [mix, setMix] = useState<MixSettings>(() => ({ ...defaultMix, ...JSON.parse(localStorage.getItem(mixKey(id)) || '{}') }))
   useEffect(() => localStorage.setItem(mixKey(id), JSON.stringify(mix)), [id, mix])
-  const vocalMix = { ...mix, vocalOffset: mix.vocalOffset - Number(mainTake?.meta.latency ?? 0) }
+  // tempo bitu: z opisu projektu albo z analizy (delay do tempa)
+  const [bpmEst, setBpmEst] = useState<number | null>(null)
+  useEffect(() => { setBpmEst(null); if (beatBuf && !project?.bpm) setBpmEst(estimateBpm(beatBuf)) }, [beatBuf, project?.bpm])
+  const bpm = project?.bpm ? Number(project.bpm) : bpmEst
+  const vocalMix = { ...mix, bpm }
   // Ostatni komunikat po zapisie nagrania – auto-balans dokleja się do niego zamiast go zasłonić (np. ostrzeżenie o przesterze).
   const lastSaveMsg = useRef<{ msg: string; at: number } | null>(null)
   // Auto-balans: przy pierwszym użyciu podejścia ustaw wokal ~3 dB nad bitem (suwak dalej do ręcznej korekty).
   useEffect(() => {
-    if (!vocBuf || !beatBuf || !mainTake || vocBufFor.current !== mainTake.id) return // bufor jeszcze z poprzedniego podejścia
+    if (!vocBuf || !beatBuf || !mainTake || mainComp?.sig !== mainSig) return // bufor jeszcze z poprzedniego podejścia
     const k = mixKey(id) + '-auto-' + mainTake.id
     if (localStorage.getItem(k)) return
     localStorage.setItem(k, '1')
@@ -110,7 +157,7 @@ export default function Studio() {
   }, [beatBuf, beat?.id, project?.musical_key]) // eslint-disable-line react-hooks/exhaustive-deps
   const tuneKey: Key | null = mix.tuneKey === 'auto' ? beatKey?.key ?? null : mix.tuneKey === 'chromatic' ? null : parseKey(mix.tuneKey)
   const [tuned, setTuned] = useState<{ sig: string; buf: AudioBuffer } | null>(null)
-  const tuneSig = `${mainTake?.id}|${tuneKey ? keyId(tuneKey) : 'chr'}|${mix.tuneSpeed}`
+  const tuneSig = `${mainSig}|${tuneKey ? keyId(tuneKey) : 'chr'}|${mix.tuneSpeed}`
   const tuneReady = !mix.tune || (mix.tuneKey === 'auto' && !beatKey) ? false : tuned?.sig === tuneSig
   useEffect(() => {
     if (!mix.tune || !vocBuf || (mix.tuneKey === 'auto' && !beatKey) || tuned?.sig === tuneSig) return
@@ -121,6 +168,68 @@ export default function Studio() {
   const tuning = mix.tune && !!vocBuf && !tuneReady
   const vocal = mix.tune ? (tuneReady ? tuned!.buf : null) : vocBuf
   const eq = useMemo(() => (mix.polish && vocal ? vocalEq(vocal) : null), [vocal, mix.polish])
+
+  // Dodatkowe ścieżki: złożone, (BRD TUNE), po „Wygładzeniu” – jako gotowe bufory (lekkie przy odtwarzaniu).
+  const procCache = useRef(new Map<string, AudioBuffer>())
+  const [procTick, setProcTick] = useState(0)
+  const [prepping, setPrepping] = useState(false)
+  const fxSig = `${mix.polish}|${mix.tune ? (tuneKey ? keyId(tuneKey) : 'chr') + mix.tuneSpeed : 'off'}`
+  const procKey = (tid: string) => `${trackSig(tid)}|${fxSig}`
+  const harmKey = mix.harmony > 0 && vocal ? `h|${mainSig}|${fxSig}|${(tuneKey ?? beatKey?.key) ? keyId((tuneKey ?? beatKey!.key)!) : '-'}` : ''
+  const procSig = [...activeTracks.map((t) => `${t.id}:${procKey(t.id)}`), harmKey, bufTick].join(',')
+  useEffect(() => {
+    let live = true
+    const want = new Map<string, () => Promise<AudioBuffer | null>>()
+    for (const t of activeTracks) {
+      const k = procKey(t.id)
+      if (!trackSig(t.id).replace(/\+/g, '')) continue
+      want.set(k, async () => {
+        let b = composeTrack(trackBase(t.id), punchesOf(takesOf(t.id)))
+        if (!b) return null
+        if (mix.tune) b = await brdTune(b, tuneKey, mix.tuneSpeed)
+        return bakeVocal(b, mix.polish)
+      })
+    }
+    if (harmKey) want.set(harmKey, async () => bakeVocal(await harmonize(vocal!, tuneKey ?? beatKey?.key ?? null), mix.polish))
+    for (const k of [...procCache.current.keys()]) if (!want.has(k)) procCache.current.delete(k)
+    const todo = [...want.entries()].filter(([k]) => !procCache.current.has(k))
+    if (!todo.length) { setPrepping(false); return }
+    setPrepping(true)
+    void (async () => {
+      for (const [k, fn] of todo) {
+        try { const b = await fn(); if (!live) return; if (b) procCache.current.set(k, b) } catch { /* ścieżka bez dźwięku */ }
+        await new Promise((r) => setTimeout(r, 0))
+      }
+      if (live) { setPrepping(false); setProcTick((x) => x + 1) }
+    })()
+    return () => { live = false }
+  }, [procSig]) // eslint-disable-line react-hooks/exhaustive-deps
+  const SEND: Record<string, number> = { double: 0.8, adlib: 1.3, harmony: 1.4, other: 1 }
+  const extras: MixExtra[] = useMemo(() => {
+    void procTick
+    const out: MixExtra[] = []
+    for (const t of activeTracks) { const b = procCache.current.get(procKey(t.id)); if (b) out.push({ buf: b, gain: t.gain, pan: t.pan, send: SEND[t.role] ?? 1 }) }
+    const h = harmKey ? procCache.current.get(harmKey) : null
+    if (h) { out.push({ buf: h, gain: mix.harmony * 1.1, pan: -0.45, send: 1.4 }); out.push({ buf: h, gain: mix.harmony * 0.9, pan: 0.45, send: 1.4, delay: 0.012 }) }
+    return out
+  }, [procTick, procSig, tracks, mix.harmony]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Styl „Auto”: z głosu (śpiew czy rap) i tempa bitu dobiera pogłos, delay, dubel i harmonie – raz na podejście.
+  const [autoInfo, setAutoInfo] = useState<string | null>(null)
+  useEffect(() => {
+    if (mix.style !== 'auto' || !vocBuf || !mainTake) { setAutoInfo(null); return }
+    let live = true
+    void sungRatio(vocBuf).then((sung) => {
+      if (!live) return
+      const st = autoStyle(sung, bpm)
+      setAutoInfo(`Auto: ${STYLE_NAMES[st]} – ${sung >= 0.45 ? 'wykryłem śpiew' : 'wykryłem rap'}${bpm ? `, ${Math.round(bpm)} BPM` : ''}.`)
+      const k = mixKey(id) + '-style-' + mainTake.id
+      if (localStorage.getItem(k)) return
+      localStorage.setItem(k, '1')
+      setMix((m) => (m.style === 'auto' ? { ...m, ...STYLES[st] } : m))
+    }).catch(() => {})
+    return () => { live = false }
+  }, [mix.style, vocBuf, mainTake?.id, bpm]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // odtwarzanie
   const player = useRef(new Player())
@@ -133,9 +242,23 @@ export default function Studio() {
     raf = requestAnimationFrame(tick)
     return () => { cancelAnimationFrame(raf); player.current.stop() }
   }, [])
+  const [looping, setLooping] = useState(false)
   const toggle = (what: 'beat' | 'mix') => {
-    if (playing) { player.current.stop(); setPlaying(null); if (playing === what) return }
-    player.current.play(beatBuf, what === 'mix' ? vocal : null, vocalMix, 0); setPlaying(what)
+    if (playing) { player.current.stop(); setPlaying(null); setLooping(false); if (playing === what) return }
+    player.current.play(beatBuf, what === 'mix' ? vocal : null, vocalMix, 0, what === 'mix' ? extras : []); setPlaying(what)
+  }
+  // fragment utworu: pętla do ćwiczenia/odsłuchu i dogrywka (punch-in)
+  const [frag, setFrag] = useState<Fragment>(() => ({ from: 0, to: 8, punch: false, ...JSON.parse(localStorage.getItem(`brd-frag-${id}`) || '{}') }))
+  useEffect(() => localStorage.setItem(`brd-frag-${id}`, JSON.stringify(frag)), [id, frag])
+  const beatDur = beatBuf?.duration ?? 0
+  useEffect(() => { if (beatDur && frag.to > beatDur) setFrag((f) => ({ ...f, from: Math.min(f.from, Math.max(0, beatDur - 1)), to: beatDur })) }, [beatDur]) // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleLoop = async () => {
+    if (looping) { player.current.stop(); setPlaying(null); setLooping(false); return }
+    player.current.stop()
+    try {
+      const buf = await renderMix(beatBuf, vocal, vocalMix, vocal ? extras : [], { from: frag.from, to: frag.to })
+      player.current.playLoop(buf, frag.from); setPlaying('mix'); setLooping(true)
+    } catch (e) { toast(errText(e), true) }
   }
 
   // tekst utworu i pełnoekranowy notatnik
@@ -158,6 +281,11 @@ export default function Studio() {
   }
   useEffect(() => () => { if (countTimer.current) clearInterval(countTimer.current) }, [])
   const [bleedOn, setBleedOn] = useState(removeBleedOn)
+  const PREROLL = 2
+  const recFrom = useRef(0)
+  const recPunch = useRef<{ from: number; to: number } | null>(null)
+  const recTrack = useRef<string>(MAIN_TRACK)
+  const [hearMain, setHearMain] = useState(() => localStorage.getItem('brd-hear-main') !== 'off')
   const [recT, setRecT] = useState(0)
   const [level, setLevel] = useState(0)
   const [tooLoud, setTooLoud] = useState(false)
@@ -179,8 +307,14 @@ export default function Studio() {
     // mikrofon otwierany przed odliczaniem – pytanie o zgodę nie przerywa odliczania
     try { rec.current = new Recorder(); await rec.current.open() }
     catch { toast('Brak dostępu do mikrofonu. Zezwól w ustawieniach telefonu.', true); rec.current?.close(); rec.current = null; return }
+    // dogrywka: start 2 s przed fragmentem; przy dodatkowej ścieżce słychać główny wokal (najlepiej w słuchawkach)
+    const punch = frag.punch ? { from: frag.from, to: frag.to } : null
+    const from = punch ? Math.max(0, punch.from - PREROLL) : 0
+    const cue = vocal && (curTrack !== MAIN_TRACK ? hearMain : !!punch)
+      ? { buf: vocal, offset: mix.vocalOffset, until: curTrack !== MAIN_TRACK ? 1e9 : punch!.from, gain: Math.min(1, mix.vocalGain * 0.8) } : undefined
+    recFrom.current = from; recPunch.current = punch; recTrack.current = curTrack
     const begin = () => {
-      try { rec.current!.start(beatBuf, mix.beatGain); setRecState('on') }
+      try { rec.current!.start(beatBuf, mix.beatGain, from, cue); setRecState('on') }
       catch { toast('Nie udało się zacząć nagrywania.', true); rec.current?.close(); rec.current = null; setRecState('idle') }
     }
     const n = countdownSecs()
@@ -194,6 +328,11 @@ export default function Studio() {
       countTimer.current = null; setCount(0); begin()
     }, 1000)
   }
+  // dogrywka kończy się sama pół sekundy po końcu fragmentu
+  useEffect(() => {
+    const p = recPunch.current
+    if (recState === 'on' && p && recT >= p.to - recFrom.current + 0.5) void stopRec()
+  }, [recT, recState]) // eslint-disable-line react-hooks/exhaustive-deps
   // Android/iOS odcinają mikrofon aplikacji w tle – zamiast nagrywać ciszę, zapisz nagranie do tego miejsca.
   const leftApp = useRef(false)
   useEffect(() => {
@@ -217,7 +356,10 @@ export default function Studio() {
     try {
       const t = await uploadAsset(p.blob, 'take', id, p.meta, 'record')
       setPending(null)
-      setMainId(t.id); localStorage.setItem(mainKey(id), t.id)
+      if (!t.meta.punch) {
+        if (!t.meta.track) { setMainId(t.id); localStorage.setItem(mainKey(id), t.id) }
+        else { localStorage.setItem(baseKey(String(t.meta.track)), t.id); setBaseTick((x) => x + 1) }
+      }
       const msg = p.left ? 'Nagrywanie zatrzymane, bo wyszedłeś z aplikacji. ' + p.msg : p.msg
       lastSaveMsg.current = { msg: /[.!?]$/.test(msg) ? msg : msg + '.', at: performance.now() }
       toast(msg)
@@ -243,9 +385,14 @@ export default function Studio() {
       const latency = rec.current.latency, bleed = rec.current.bleedDb, clipped = rec.current.clipped
       rec.current.close()
       const buf = await loadBuffer(blob)
+      const pr = recPunch.current
+      const punchRange = pr ? { from: pr.from, to: Math.min(pr.to, recFrom.current + buf.duration) } : null
+      if (punchRange && punchRange.to - punchRange.from < 0.3) { toast('Dogrywka za krótka – nagranie skończyło się przed fragmentem.', true); return }
+      const punchName = punchRange ? `Dogrywka ${fmtTime(punchRange.from)}–${fmtTime(punchRange.to)}` : null
       const p: PendingTake = {
         blob, left: leftApp.current, deferred: false,
-        meta: { name: `Podejście ${nextTakeNo(takes)}`, duration: Math.round(buf.duration * 10) / 10, latency, ...(bleed ? { bleed_removed_db: bleed } : {}), ...(clipped ? { clipped: true } : {}) },
+        meta: { name: punchName ?? `Podejście ${nextTakeNo(fullOf(takesOf(recTrack.current)))}`, duration: Math.round(buf.duration * 10) / 10, latency, ...(bleed ? { bleed_removed_db: bleed } : {}), ...(clipped ? { clipped: true } : {}),
+          at: recFrom.current, ...(recTrack.current !== MAIN_TRACK ? { track: recTrack.current } : {}), ...(punchRange ? { punch: punchRange } : {}) },
         msg: (bleed ? `Nagranie zapisane. Usunięto bit z mikrofonu (−${bleed} dB).` : 'Nagranie zapisane.') + (clipped ? ' Uwaga: w nagraniu jest przester – nagraj ciszej albo odsuń telefon.' : ''),
       }
       // W tle system może odciąć sieć – wyślij dopiero po powrocie do aplikacji (efekt wyżej).
@@ -274,10 +421,23 @@ export default function Studio() {
   // eksport i master
   const [busy, setBusy] = useState<'export' | 'master' | null>(null)
   const [mixedOnce, setMixedOnce] = useState(() => localStorage.getItem(mixKey(id) + '-done') === '1')
+  // Okres próbny: miks i master w 2 projektach (serwer pilnuje; usunięcie projektu nie zwraca miejsca).
+  const ensureTrial = async (): Promise<boolean> => {
+    let st
+    try { st = await getTrialStatus() } catch { return true } // bez sieci: zapis w telefonie i tak działa, serwer sprawdzi kopię w chmurze
+    if (!st.trial || st.projects.includes(id)) return true
+    if (st.used >= st.limit) {
+      toast(st.resetsLeft > 0 ? 'W okresie próbnym miks i master zrobisz w 2 projektach. Limit możesz raz odnowić w zakładce Konto.' : 'W okresie próbnym miks i master zrobisz w 2 projektach. Pełny dostęp masz po pierwszej płatności.', true)
+      return false
+    }
+    if (!(await ask({ title: 'Odblokować miks i master w tym projekcie?', text: `W okresie próbnym możesz to zrobić w ${st.limit} projektach (wykorzystane: ${st.used}). Usunięcie projektu nie zwraca miejsca.`, ok: 'Odblokuj' }))) return false
+    try { await trialClaim(id); return true } catch (e) { toast(errText(e), true); return false }
+  }
   const exportMix = async () => {
+    if (!(await ensureTrial())) return
     setBusy('export')
     try {
-      const mixBuf = await renderMix(beatBuf, vocal, vocalMix)
+      const mixBuf = await renderMix(beatBuf, vocal, vocalMix, extras)
       // bez tego głośny wokal + bit dają w pliku twardy przester (WAV obcina > 0 dBFS)
       const cut = fitPeak(Array.from({ length: mixBuf.numberOfChannels }, (_, i) => mixBuf.getChannelData(i)))
       await download(toWav(mixBuf), `${project?.title || 'BRD'} - miks.wav`, toast)
@@ -286,13 +446,17 @@ export default function Studio() {
     } catch (e) { toast(errText(e), true) } finally { setBusy(null) }
   }
   const [loud, setLoud] = useState<'stream' | 'club'>('stream')
+  const [week, reloadWeek] = useData(() => getMasterWeek(id), [id])
   const [masterStep, setMasterStep] = useState('')
   const master = async () => {
+    if (!(await ensureTrial())) return
     setBusy('master')
     try {
-      const mixBuf = await renderMix(beatBuf, vocal, vocalMix)
+      const mixBuf = await renderMix(beatBuf, vocal, vocalMix, extras)
       const r = await runMaster(mixBuf, { targetLufs: loud === 'stream' ? -14 : -11, ceilingDbtp: -1, reference: beatBuf }, setMasterStep)
       setMasterStep('Zapisuję')
+      await masterUse(id) // limit tygodniowy w projekcie (usunięcie mastera nie zwalnia miejsca)
+      reloadWeek()
       await uploadAsset(toWav(r.buffer), 'master', id, { name: 'Master', lufs: r.lufs, true_peak: r.truePeak, target: loud, tone: r.tone, tone_gap: r.toneGap, duration: Math.round(r.buffer.duration) }, 'render')
       toast(`Master gotowy: ${r.lufs} LUFS`)
       setMixedOnce(true); localStorage.setItem(mixKey(id) + '-done', '1')
@@ -314,6 +478,23 @@ export default function Studio() {
     try { const a = await pickAndUploadBeat(f, id); await setBeat(a); toast(a.meta.existing ? 'Ten bit już był w Moich bitach – ustawiłem go w projekcie' : 'Bit dodany') } catch (e) { toast(errText(e), true) }
   }
 
+  // ścieżki: dodanie, zmiany (głośność, panorama, wyciszenie – zapis z opóźnieniem), usunięcie
+  const addTrack = async (role: TrackRole) => {
+    try { const t = await createTrack(id, role); reloadTracks(); setCurTrack(t.id); toast(`Dodano ścieżkę „${t.name}” – nagrywasz na nią`) }
+    catch (e) { toast(limitError(e) ?? errText(e), true) }
+  }
+  const trackTimers = useRef<Record<string, number>>({})
+  const changeTrack = (tid: string, patch: Partial<Track>) => {
+    setTrackEdits((e) => ({ ...e, [tid]: { ...e[tid], ...patch } }))
+    clearTimeout(trackTimers.current[tid])
+    trackTimers.current[tid] = window.setTimeout(() => { const cur = { ...tracksData?.find((t) => t.id === tid), ...trackEdits[tid], ...patch }; void updateTrack(tid, { gain: cur.gain, pan: cur.pan, muted: cur.muted }).catch(() => toast('Nie udało się zapisać ustawień ścieżki', true)) }, 500)
+  }
+  const removeTrack = async (t: Track) => { try { await deleteTrack(t, allTakes); if (curTrack === t.id) setCurTrack(MAIN_TRACK); reloadTracks() } catch (e) { toast(errText(e), true) } }
+  const trackLimit = notesApi.limits?.tracks ?? 4
+  const curTakes = takesOf(curTrack)
+  const curBase = curTrack === MAIN_TRACK ? mainTake : trackBase(curTrack)
+  const setBase = (t: Asset) => { if (curTrack === MAIN_TRACK) { setMainId(t.id); localStorage.setItem(mainKey(id), t.id) } else { localStorage.setItem(baseKey(curTrack), t.id); setBaseTick((x) => x + 1) } }
+
   if (project === null) return <div className="screen no-tabs"><TopBar title="Projekt" back /><div className="empty">Nie ma takiego projektu.</div></div>
 
   const done = [!!beat, takes.length > 0, mixedOnce || masters.length > 0, masters.length > 0]
@@ -323,7 +504,9 @@ export default function Studio() {
   const masterLimit = notesApi.limits?.masters ?? 5
   const projectInCloud = !!cloud?.used.includes(id)
   const cloudFull = !!cloud && !projectInCloud && cloud.used.length >= cloud.projects
-  const mastersFull = masters.length >= masterLimit
+  const weekLimit = week?.limit ?? masterLimit
+  const mastersFull = !!week && week.used >= weekLimit
+  const resetDays = week?.resetsAt ? Math.max(1, Math.ceil((new Date(week.resetsAt).getTime() - Date.now()) / 864e5)) : null
   const stopAll = () => {
     if (recState === 'count') cancelCount()
     else if (recState === 'on') void stopRec()
@@ -372,6 +555,8 @@ export default function Studio() {
       {/* 2. NAGRAJ */}
       <section className={'card stage' + (!done[0] ? ' locked' : '')}>
         <div className="stage-head"><span className={'stage-num ' + stepCls(1)}>{done[1] ? <Check size={16} /> : 2}</span><h2>Nagraj wokal</h2></div>
+        <TrackChips projectId={id} tracks={tracks} cur={curTrack} setCur={setCurTrack} limit={trackLimit} cost={notesApi.limits?.slotCost ?? 1} onAdd={addTrack} onBought={() => { notesApi.reloadLimits(); reloadTracks() }} />
+        {curTrack !== MAIN_TRACK && !takes.length && <p className="small muted" style={{ marginTop: 0 }}>Najpierw nagraj główny wokal – dodatkowe ścieżki nagrywasz do niego.</p>}
         <div className="row small muted" style={{ marginBottom: 8 }}><Headphones size={16} /><span className="grow">Najlepiej w słuchawkach. Bez nich aplikacja usunie bit z nagrania.</span>
           <button className="small grad-text" style={{ fontWeight: 700, whiteSpace: 'nowrap' }} onClick={() => setCalOpen(true)}>{cal ? `${Math.round(cal * 1000)} ms` : 'Kalibruj'}</button></div>
         <div className="rec-wrap">
@@ -391,6 +576,9 @@ export default function Studio() {
           </select></label>
         <div className="row small" style={{ marginTop: 10 }}><span className="grow"><b>Tekst na pełnym ekranie przy nagrywaniu</b><br /><span className="muted">Notatnik otwiera się od razu po naciśnięciu „Nagrywaj”.</span></span>
           <Switch on={lyricsOnRec} onChange={(v) => { setLyricsOnRec(v); setOpenLyricsOnRec(v) }} /></div>
+        {beatBuf && <FragmentPanel dur={beatDur} frag={frag} setFrag={setFrag} looping={looping} onLoop={() => void toggleLoop()} disabled={recState !== 'idle'} />}
+        {curTrack !== MAIN_TRACK && <div className="row small" style={{ marginTop: 10 }}><span className="grow"><b>Słyszę główny wokal przy nagrywaniu</b><br /><span className="muted">Najlepiej w słuchawkach – bez nich wokal wpadnie do mikrofonu.</span></span>
+          <Switch on={hearMain} onChange={(v) => { setHearMain(v); localStorage.setItem('brd-hear-main', v ? 'on' : 'off') }} /></div>}
         <div className="row small" style={{ marginTop: 10 }}><span className="grow"><b>Usuń bit z mikrofonu</b><br /><span className="muted">Gdy nagrywasz bez słuchawek, odejmuje bit, który wpadł do nagrania.</span></span>
           <Switch on={bleedOn} onChange={(v) => { setBleedOn(v); setRemoveBleed(v) }} /></div>
         {pending && (
@@ -399,16 +587,23 @@ export default function Studio() {
             <button className="btn sm primary" disabled={pendingBusy} onClick={() => void saveTake(pending)}>{pendingBusy ? <Loader2 size={16} className="spin" /> : 'Zapisz ponownie'}</button>
           </div>
         )}
-        {takes.length > 0 && <div className="section-title" style={{ marginTop: 16 }}>Podejścia</div>}
-        {takes.map((t) => (
-          <div key={t.id} className="list-item" style={{ padding: 10 }}>
-            <button className="icon-btn" onClick={() => { setMainId(t.id); localStorage.setItem(mainKey(id), t.id) }} aria-label="Wybierz jako główne">
-              <Star size={18} fill={t.id === mainTake?.id ? '#FFC24D' : 'none'} color={t.id === mainTake?.id ? '#FFC24D' : 'currentColor'} />
-            </button>
-            <div className="grow"><div className="item-title small">{(t.meta.name as string) ?? 'Podejście'}</div><div className="item-sub">{fmtTime(Number(t.duration_s ?? 0))}{t.id === mainTake?.id ? ' · w miksie' : ''}{t.meta.clipped ? ' · przester' : ''}</div></div>
-            <button className="icon-btn" onClick={async () => { if (await ask({ title: 'Usunąć to podejście?', ok: 'Usuń', danger: true })) await deleteAsset(t) }} aria-label="Usuń"><Trash2 size={18} /></button>
-          </div>
-        ))}
+        {curTakes.length > 0 && <div className="section-title" style={{ marginTop: 16 }}>Podejścia · {curTrack === MAIN_TRACK ? 'główny wokal' : tracks.find((t) => t.id === curTrack)?.name}</div>}
+        {curTakes.map((t) => {
+          const pr = t.meta.punch as { from: number; to: number } | undefined
+          const isBase = !pr && t.id === curBase?.id
+          return (
+            <div key={t.id} className="list-item" style={{ padding: 10 }}>
+              {pr ? <Switch on={t.meta.active !== false} onChange={(v) => void updateAssetMeta(t, { active: v })} />
+                : <button className="icon-btn" onClick={() => setBase(t)} aria-label="Wybierz jako główne">
+                    <Star size={18} fill={isBase ? '#FFC24D' : 'none'} color={isBase ? '#FFC24D' : 'currentColor'} />
+                  </button>}
+              <div className="grow"><div className="item-title small">{(t.meta.name as string) ?? 'Podejście'}</div>
+                <div className="item-sub">{pr ? (t.meta.active !== false ? `zastępuje ${fmtTime(pr.from)}–${fmtTime(pr.to)} w miksie` : 'wyłączona z miksu') : `${fmtTime(Number(t.duration_s ?? 0))}${isBase ? ' · w miksie' : ''}`}{t.meta.clipped ? ' · przester' : ''}</div></div>
+              <button className="icon-btn" onClick={async () => { if (await ask({ title: pr ? 'Usunąć tę dogrywkę?' : 'Usunąć to podejście?', ok: 'Usuń', danger: true })) await deleteAsset(t) }} aria-label="Usuń"><Trash2 size={18} /></button>
+            </div>
+          )
+        })}
+        {curTakes.some((t) => t.meta.punch) && <p className="small dim" style={{ marginBottom: 0 }}>Gwiazdka = podejście bazowe. Włączone dogrywki zastępują w nim swoje fragmenty (nowsza wygrywa).</p>}
       </section>
 
       {/* 3. MIKS */}
@@ -422,7 +617,9 @@ export default function Studio() {
         <div className="slider-row"><span className="small muted">Przesunięcie</span><input type="range" min={-0.3} max={0.3} step={0.005} value={mix.vocalOffset} onChange={(e) => setMix({ ...mix, vocalOffset: +e.target.value })} /><span className="small">{Math.round(mix.vocalOffset * 1000)}ms</span></div>
         <div className="row" style={{ marginTop: 14 }}><div className="grow"><div style={{ fontWeight: 700 }}>Wygładzenie wokalu</div><div className="small muted">Filtr dołu, obecność, kompresja, tłumienie syczących „s”{eq ? ` · dopasowane do głosu: obecność +${eq.presenceDb.toLocaleString('pl-PL')} dB${eq.mudDb < 0 ? `, buczenie ${eq.mudDb.toLocaleString('pl-PL')} dB` : ''}` : ''}</div></div><Switch on={mix.polish} onChange={(v) => toggleAuto({ polish: v })} /></div>
         <div className="row" style={{ marginTop: 14 }}><div className="grow"><div style={{ fontWeight: 700 }}>Ściszaj bit pod wokalem</div><div className="small muted">Bit cichnie o 3,5 dB, gdy śpiewasz – wokal jest wyraźniejszy</div></div><Switch on={mix.duck} onChange={(v) => toggleAuto({ duck: v })} /></div>
-        <div className="slider-row" style={{ marginTop: 10 }}><span className="small muted">Pogłos</span><input type="range" min={0} max={0.5} step={0.01} value={mix.reverb} onChange={(e) => setMix({ ...mix, reverb: +e.target.value })} /><span className="small">{Math.round(mix.reverb * 200)}%</span></div>
+        <StylePanel mix={mix} setMix={setMix} autoInfo={autoInfo} hasKey={!!(tuneKey ?? beatKey?.key)} />
+        <div className="slider-row" style={{ marginTop: 4 }}><span className="small muted">Pogłos</span><input type="range" min={0} max={0.5} step={0.01} value={mix.reverb} onChange={(e) => setMix({ ...mix, reverb: +e.target.value })} /><span className="small">{Math.round(mix.reverb * 200)}%</span></div>
+        <TrackMixer tracks={tracks} onChange={changeTrack} onDelete={(t) => void removeTrack(t)} busy={prepping} />
         <div className="row" style={{ marginTop: 14 }}>
           <div className="grow"><div style={{ fontWeight: 700 }}>BRD TUNE {tuning && <Loader2 size={14} className="spin" style={{ verticalAlign: -2 }} />}</div>
             <div className="small muted">{tuning ? 'Stroję wokal…' : 'Strojenie wokalu do tonacji bitu'}</div></div>
@@ -454,9 +651,9 @@ export default function Studio() {
           <button className={loud === 'stream' ? 'on' : ''} onClick={() => setLoud('stream')}>Streaming · -14 LUFS</button>
           <button className={loud === 'club' ? 'on' : ''} onClick={() => setLoud('club')}>Głośno · -11 LUFS</button>
         </div>
-        <div className="row small muted" style={{ marginBottom: 8 }}><span className="grow">Zapisane mastery: {masters.length}/{masterLimit}</span>
-          {mastersFull && <BuySlot projectId={id} kind="masters" cost={notesApi.limits?.slotCost ?? 1} onDone={notesApi.reloadLimits} />}</div>
-        {mastersFull && <p className="small muted" style={{ marginTop: 0 }}>Brak miejsca na kolejny master w tym projekcie. Usuń stary albo dokup miejsce.</p>}
+        <div className="row small muted" style={{ marginBottom: 8 }}><span className="grow">Zrobione w tym tygodniu: {week?.used ?? 0}/{weekLimit}{resetDays ? ` · reset za ${resetDays} ${resetDays === 1 ? 'dzień' : 'dni'}` : ''}</span>
+          {mastersFull && <BuySlot projectId={id} kind="masters" cost={notesApi.limits?.slotCost ?? 1} onDone={() => { notesApi.reloadLimits(); reloadWeek() }} />}</div>
+        {mastersFull && <p className="small muted" style={{ marginTop: 0 }}>Limit masterów w tym projekcie na ten tydzień jest wykorzystany. Usunięcie mastera nie zwalnia miejsca – dokup miejsce albo poczekaj na reset.</p>}
         <button className="btn primary block" disabled={!vocal || busy !== null || mastersFull} onClick={master}>{busy === 'master' ? <><Loader2 size={18} className="spin" />{masterStep || 'Robię master'}…</> : <><Wand2 size={18} />Zrób master</>}</button>
         <div className="row small muted" style={{ marginBottom: 10, alignItems: 'flex-start', gap: 8 }}><Smartphone size={16} style={{ flex: 'none', marginTop: 1 }} />
           <span className="grow">Nagrania i mastery są zapisane w tym telefonie. Usunięcie aplikacji je kasuje – ważny master zapisz w chmurze.
@@ -514,7 +711,10 @@ export default function Studio() {
       <Sheet open={menuOpen} onClose={() => setMenuOpen(false)}>
         <button className="btn block" onClick={async () => { const t = prompt('Nazwa numeru', project?.title); if (t?.trim()) await updateProject(id, { title: t.trim().slice(0, 120) }); setMenuOpen(false) }}><Pencil size={18} />Zmień nazwę</button>
         <div className="spacer" />
-        <button className="btn block danger" onClick={async () => { if (await ask({ title: 'Usunąć projekt razem z nagraniami?', text: 'Nagrań, miksów i masterów z tego projektu nie da się odzyskać.', ok: 'Usuń projekt', danger: true })) { await deleteProject(id); nav('/', { replace: true }) } }}><Trash2 size={18} />Usuń projekt</button>
+        <button className="btn block danger" onClick={async () => {
+          const st = await getTrialStatus().catch(() => null)
+          const trialNote = st?.trial && st.projects.includes(id) ? ` Ten projekt zajmuje 1 z ${st.limit} miejsc okresu próbnego – usunięcie nie zwróci miejsca.` : ''
+          if (await ask({ title: 'Usunąć projekt razem z nagraniami?', text: 'Nagrań, miksów i masterów z tego projektu nie da się odzyskać.' + trialNote, ok: 'Usuń projekt', danger: true })) { await deleteProject(id); nav('/', { replace: true }) } }}><Trash2 size={18} />Usuń projekt</button>
       </Sheet>
     </div>
   )

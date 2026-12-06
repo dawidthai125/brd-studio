@@ -9,7 +9,8 @@ import { isLocal, localList, localSave, localUrl, localBlob, localDelete, localD
 export type AssetKind = 'beat' | 'take' | 'mix' | 'master'
 export interface Project { id: string; title: string; bpm: number | null; musical_key: string | null; beat_asset_id: string | null; catalog_beat_id?: string | null; updated_at: string }
 export interface Asset { id: string; project_id: string | null; kind: AssetKind; source: string; storage_path: string; duration_s: number | null; meta: Record<string, unknown>; created_at: string }
-export interface Subscription { active: boolean; status: 'none' | 'trial' | 'active' | 'expired'; until: string | null; autoRenew?: boolean }
+export type Plan = 'monthly' | 'yearly'
+export interface Subscription { active: boolean; status: 'none' | 'trial' | 'active' | 'expired'; until: string | null; autoRenew?: boolean; plan?: Plan }
 export interface LedgerRow { id: number | string; delta: number; reason: string; created_at: string }
 export interface CoinPack { product_id: string; coins: number; price_pln: number }
 export interface BeatRequest { prompt: string; style: string; bpm: number; minor: boolean; seconds: number; project_id?: string | null }
@@ -101,27 +102,41 @@ export async function startDemo() { const s = load(); s.user = 'demo@brd.studio'
 // ---------- subskrypcja i monety ----------
 export async function getSubscription(): Promise<Subscription> {
   if (DEMO) return load().sub
-  const { data, error } = await supabase!.from('subscriptions').select('status, trial_ends_at, current_period_end, auto_renew').order('updated_at', { ascending: false }).limit(1)
+  const { data, error } = await supabase!.from('subscriptions').select('status, trial_ends_at, current_period_end, auto_renew, plan').order('updated_at', { ascending: false }).limit(1)
   if (error && isOffline(error)) throw new OfflineError()
   const r = data?.[0]
   if (!r) return { active: false, status: 'none', until: null }
   const until = r.current_period_end ?? r.trial_ends_at
   const active = ['trial', 'active', 'grace'].includes(r.status) && !!until && new Date(until) > new Date()
-  return { active, status: r.status === 'trial' ? 'trial' : active ? 'active' : 'expired', until, autoRenew: r.auto_renew !== false }
+  return { active, status: r.status === 'trial' ? 'trial' : active ? 'active' : 'expired', until, autoRenew: r.auto_renew !== false, plan: r.plan === 'yearly' ? 'yearly' : 'monthly' }
 }
-export async function startTrial() {
-  if (!DEMO) { await purchase(SUB_ID); changed(); return }
-  const s = load(); s.sub = { active: true, status: 'trial', until: new Date(Date.now() + 3 * 864e5).toISOString() }; save(s); changed()
+// Plan roczny: widoczny dopiero, gdy Dawid go włączy (app_config store.yearly_enabled) i produkt jest w sklepach.
+export interface PlanOffer { yearlyEnabled: boolean; yearlyPrice: number; monthlyPrice: number }
+export async function getPlanOffer(): Promise<PlanOffer> {
+  const base = { yearlyEnabled: false, yearlyPrice: 439.89, monthlyPrice: 39.99 }
+  if (DEMO) return { ...base, yearlyEnabled: localStorage.getItem('brd-demo-yearly') === 'on' }
+  const { data } = await supabase!.from('app_config').select('value').eq('key', 'store').maybeSingle()
+  const v = (data?.value ?? {}) as { yearly_enabled?: boolean; yearly_price_pln?: number }
+  return { ...base, yearlyEnabled: !!v.yearly_enabled, yearlyPrice: v.yearly_price_pln ?? base.yearlyPrice }
+}
+export async function startTrial(plan: Plan = 'monthly') {
+  if (!DEMO) { await purchase(SUB_ID, plan); changed(); return }
+  const s = load(); s.sub = { active: true, status: 'trial', until: new Date(Date.now() + 3 * 864e5).toISOString(), plan }; save(s); changed()
 }
 export async function demoFirstPayment() {
-  const s = load(); s.sub = { active: true, status: 'active', until: new Date(Date.now() + 30 * 864e5).toISOString() }
-  demoCoins(s, 5, 'subscription_grant'); save(s); changed()
+  const s = load(); const yearly = s.sub.plan === 'yearly'
+  s.sub = { active: true, status: 'active', until: new Date(Date.now() + (yearly ? 365 : 30) * 864e5).toISOString(), plan: s.sub.plan ?? 'monthly' }
+  demoCoins(s, yearly ? 10 : 5, 'subscription_grant'); save(s); changed()
 }
 export async function getBalance(): Promise<number> {
   if (DEMO) return load().balance
-  const { data } = await supabase!.from('wallets').select('balance').maybeSingle()
-  return data?.balance ?? 0
+  // coins_sync dopisuje należne miesięczne monety planu rocznego
+  const { data, error } = await supabase!.rpc('coins_sync')
+  if (!error && data) return Number((data as { balance?: number }).balance ?? 0)
+  const { data: w } = await supabase!.from('wallets').select('balance').maybeSingle()
+  return w?.balance ?? 0
 }
+const demoMult = () => (load().sub.status === 'active' && load().sub.plan === 'yearly' ? 2 : 1)
 export async function getLedger(): Promise<LedgerRow[]> {
   if (DEMO) return load().ledger.slice(0, 30)
   const { data } = await supabase!.from('coin_ledger').select('id, delta, reason, created_at').order('created_at', { ascending: false }).limit(30)
@@ -278,6 +293,12 @@ export async function deleteAsset(a: Asset) {
   }
   await deleteServerAsset(a)
 }
+// Zmiana opisu nagrania w telefonie (np. dogrywka włączona/wyłączona w miksie).
+export async function updateAssetMeta(a: Asset, meta: Record<string, unknown>) {
+  if (!isLocal(a)) return
+  const me = await myId(); if (!me) return
+  await localPatch(me, a.id, meta); changed()
+}
 async function deleteServerAsset(a: Asset, lookupPath = false) {
   if (DEMO) { const s = load(); s.assets = s.assets.filter((x) => x.id !== a.id); save(s); blobs.delete(a.storage_path); changed(); return }
   let path = a.storage_path
@@ -293,15 +314,14 @@ export interface CloudLimits { projects: number; used: string[]; slotCost: numbe
 export async function getCloudLimits(): Promise<CloudLimits> {
   if (DEMO) {
     const used = [...new Set(load().assets.filter((a) => a.kind === 'master' && a.meta.cloud_of && blobs.has(a.storage_path)).map((a) => a.project_id!))]
-    return { projects: 5 + Number(localStorage.getItem('brd-demo-cloud-extra') || 0), used, slotCost: 1 }
+    return { projects: 5 * demoMult() + Number(localStorage.getItem('brd-demo-cloud-extra') || 0), used, slotCost: 1 }
   }
-  const [cfg, slots, used] = await Promise.all([
-    supabase!.from('app_config').select('value').eq('key', 'project_limits').maybeSingle(),
-    supabase!.from('account_slots').select('extra_cloud_projects').maybeSingle(),
+  const [lim, used] = await Promise.all([
+    supabase!.rpc('my_limits', {}),
     supabase!.from('assets').select('project_id').eq('kind', 'master').not('project_id', 'is', null),
   ])
-  const c = (cfg.data?.value as { cloud_projects?: number; slot_cost?: number }) ?? {}
-  return { projects: (c.cloud_projects ?? 5) + (slots.data?.extra_cloud_projects ?? 0), used: [...new Set((used.data ?? []).map((r) => r.project_id as string))], slotCost: c.slot_cost ?? 1 }
+  const c = (lim.data as { cloud_projects?: number; slot_cost?: number }) ?? {}
+  return { projects: c.cloud_projects ?? 5, used: [...new Set((used.data ?? []).map((r) => r.project_id as string))], slotCost: c.slot_cost ?? 1 }
 }
 export async function buyCloudProjectSlot(): Promise<void> {
   if (DEMO) {
@@ -335,7 +355,7 @@ export async function cloudCopy(a: Asset): Promise<void> {
 // Limity pilnuje serwer (wyzwalacze w bazie), aplikacja tylko je pokazuje.
 export interface Note { id: string; project_id: string; title: string; body: string; created_at: string; updated_at: string }
 export type SlotKind = 'notes' | 'masters'
-export interface ProjectLimits { notes: number; masters: number; slotCost: number; noteChars: number }
+export interface ProjectLimits { notes: number; masters: number; slotCost: number; noteChars: number; tracks: number; plan: Plan }
 export const NOTE_CHARS = 6000
 const BASE_LIMITS = { notes: 5, masters: 5, slot_cost: 1, note_chars: NOTE_CHARS }
 const demoNotesKey = 'brd-demo-notes-v1'
@@ -346,14 +366,14 @@ const demoSlots = (): Record<string, { notes: number; masters: number }> => { tr
 export async function getProjectLimits(projectId: string): Promise<ProjectLimits> {
   if (DEMO) {
     const x = demoSlots()[projectId] ?? { notes: 0, masters: 0 }
-    return { notes: BASE_LIMITS.notes + x.notes, masters: BASE_LIMITS.masters + x.masters, slotCost: 1, noteChars: NOTE_CHARS }
+    const m = demoMult()
+    return { notes: BASE_LIMITS.notes * m + x.notes, masters: BASE_LIMITS.masters * m + x.masters, slotCost: 1, noteChars: NOTE_CHARS, tracks: 4 * m + demoExtraTracks(), plan: m > 1 ? 'yearly' : 'monthly' }
   }
-  const [cfg, slots] = await Promise.all([
-    supabase!.from('app_config').select('value').eq('key', 'project_limits').maybeSingle(),
-    supabase!.from('project_slots').select('extra_notes, extra_masters').eq('project_id', projectId).maybeSingle(),
-  ])
-  const c = { ...BASE_LIMITS, ...((cfg.data?.value as Partial<typeof BASE_LIMITS>) ?? {}) }
-  return { notes: c.notes + (slots.data?.extra_notes ?? 0), masters: c.masters + (slots.data?.extra_masters ?? 0), slotCost: c.slot_cost, noteChars: c.note_chars }
+  // limity liczy serwer (plan roczny = ×2, dokupione miejsca)
+  const { data, error } = await supabase!.rpc('my_limits', { p_project: projectId })
+  if (error) throw error
+  const c = data as { notes: number; masters: number; slot_cost: number; tracks: number; plan: Plan }
+  return { notes: c.notes, masters: c.masters, slotCost: c.slot_cost, noteChars: NOTE_CHARS, tracks: c.tracks, plan: c.plan }
 }
 const SLOT_ERR: Record<string, string> = {
   insufficient_coins: 'Za mało BRD Coins. Dokup monety w zakładce Konto.',
@@ -361,6 +381,10 @@ const SLOT_ERR: Record<string, string> = {
   max_slots: 'W tym projekcie dokupiono już maksymalną liczbę miejsc.',
   limit_notes: 'W tym projekcie nie ma już miejsca na kolejny arkusz. Dokup miejsce za 1 BRD Coin albo usuń stary arkusz.',
   limit_masters: 'W tym projekcie nie ma już miejsca na kolejny master. Dokup miejsce za 1 BRD Coin albo usuń stary master.',
+  limit_tracks: 'W tym projekcie nie ma już miejsca na kolejną ścieżkę. Dokup ścieżkę za 1 BRD Coin (działa we wszystkich projektach) albo usuń nieużywaną.',
+  limit_masters_week: 'W tym tygodniu zrobiłeś już wszystkie mastery w tym projekcie. Dokup miejsce za 1 BRD Coin albo poczekaj na odnowienie limitu.',
+  limit_trial_projects: 'W okresie próbnym miks i master możesz zrobić w 2 projektach. Pełny dostęp masz po pierwszej płatności.',
+  no_resets_left: 'Limit okresu próbnego można odnowić tylko raz.',
   limit_cloud_projects: 'Kopie w chmurze masz już w maksymalnej liczbie projektów. Dokup miejsce na kolejny projekt za 1 BRD Coin albo usuń kopie z innego projektu.',
 }
 export const limitError = (e: unknown): string | null => {
@@ -453,4 +477,127 @@ export async function generateBeat(req: BeatRequest, onPhase?: (p: JobPhase) => 
     onPhase?.(job.status)
   }
   throw new Error('Generowanie trwa dłużej niż zwykle. Bit pojawi się w zakładce Bity, a przy błędzie moneta wróci.')
+}
+
+// ---------- okres próbny: 2 projekty z miksem i masterem ----------
+// Usunięcie projektu nie zwraca miejsca; limit można raz odnowić. Pilnuje serwer (trial_claim, strażnik masterów).
+export interface TrialStatus { trial: boolean; limit: number; used: number; projects: string[]; resetsLeft: number }
+const demoTrialKey = 'brd-demo-trial-v1'
+const demoTrial = (): { claims: { p: string; reset: boolean }[]; resets: number } => { try { return JSON.parse(localStorage.getItem(demoTrialKey) || '') } catch { return { claims: [], resets: 0 } } }
+const toTrial = (d: { trial: boolean; limit: number; used: number; projects: string[]; resets_left: number }): TrialStatus =>
+  ({ trial: !!d.trial, limit: d.limit, used: d.used, projects: d.projects ?? [], resetsLeft: d.resets_left })
+export async function getTrialStatus(): Promise<TrialStatus> {
+  if (DEMO) {
+    const t = demoTrial()
+    return { trial: load().sub.status === 'trial', limit: 2, used: t.claims.filter((c) => !c.reset).length, projects: t.claims.map((c) => c.p), resetsLeft: Math.max(0, 1 - t.resets) }
+  }
+  const { data, error } = await supabase!.rpc('trial_status')
+  if (error) throw error
+  return toTrial(data)
+}
+// Odblokowuje miks i master w projekcie (w okresie próbnym zajmuje 1 z 2 miejsc).
+export async function trialClaim(projectId: string): Promise<TrialStatus> {
+  if (DEMO) {
+    const st = await getTrialStatus(); if (!st.trial || st.projects.includes(projectId)) return st
+    if (st.used >= st.limit) throw new Error(SLOT_ERR.limit_trial_projects)
+    const t = demoTrial(); t.claims.push({ p: projectId, reset: false }); localStorage.setItem(demoTrialKey, JSON.stringify(t)); return getTrialStatus()
+  }
+  const { data, error } = await supabase!.rpc('trial_claim', { p_project: projectId })
+  if (error) throw new Error(limitError(error) ?? errMsg(error))
+  return toTrial(data)
+}
+export async function trialReset(): Promise<TrialStatus> {
+  if (DEMO) {
+    const t = demoTrial(); if (t.resets >= 1) throw new Error(SLOT_ERR.no_resets_left)
+    t.resets++; t.claims.forEach((c) => (c.reset = true)); localStorage.setItem(demoTrialKey, JSON.stringify(t)); changed(); return getTrialStatus()
+  }
+  const { data, error } = await supabase!.rpc('trial_reset')
+  if (error) throw new Error(limitError(error) ?? errMsg(error))
+  changed(); return toTrial(data)
+}
+
+// ---------- ścieżki wokalu (główna + dodatkowe) ----------
+// Główny wokal jest zawsze i nie jest zapisany w tabeli; dodatkowe ścieżki liczą się do limitu projektu (4, w rocznym 8).
+export type TrackRole = 'double' | 'adlib' | 'harmony' | 'other'
+export interface Track { id: string; project_id: string; name: string; role: TrackRole; gain: number; pan: number; muted: boolean; created_at: string }
+export const MAIN_TRACK = 'main'
+export const ROLE_DEFAULTS: Record<TrackRole, { name: string; gain: number; pan: number }> = {
+  double: { name: 'Dubel', gain: 0.55, pan: 0 }, adlib: { name: 'Adliby', gain: 0.6, pan: 0.35 },
+  harmony: { name: 'Chórki', gain: 0.45, pan: -0.35 }, other: { name: 'Ścieżka', gain: 0.7, pan: 0 },
+}
+const demoTracksKey = 'brd-demo-tracks-v1'
+const demoTracks = (): Track[] => { try { return JSON.parse(localStorage.getItem(demoTracksKey) || '[]') } catch { return [] } }
+const demoExtraTracks = () => Number(localStorage.getItem('brd-demo-tracks-extra') || 0)
+export async function listTracks(projectId: string): Promise<Track[]> {
+  if (DEMO) return demoTracks().filter((t) => t.project_id === projectId)
+  const { data, error } = await supabase!.from('project_tracks').select('id, project_id, name, role, gain, pan, muted, created_at').eq('project_id', projectId).order('created_at')
+  if (error) throw error
+  return data as Track[]
+}
+export async function createTrack(projectId: string, role: TrackRole): Promise<Track> {
+  const d = ROLE_DEFAULTS[role]
+  if (DEMO) {
+    const all = demoTracks(); const lim = await getProjectLimits(projectId)
+    if (all.filter((t) => t.project_id === projectId).length + 1 >= lim.tracks) throw new Error(SLOT_ERR.limit_tracks)
+    const t: Track = { id: uid(), project_id: projectId, name: d.name, role, gain: d.gain, pan: d.pan, muted: false, created_at: now() }
+    all.push(t); localStorage.setItem(demoTracksKey, JSON.stringify(all)); changed(); return t
+  }
+  const { data, error } = await supabase!.from('project_tracks').insert({ project_id: projectId, role, name: d.name, gain: d.gain, pan: d.pan })
+    .select('id, project_id, name, role, gain, pan, muted, created_at').single()
+  if (error) throw new Error(limitError(error) ?? errMsg(error))
+  changed(); return data as Track
+}
+export async function updateTrack(id: string, patch: Partial<Pick<Track, 'name' | 'gain' | 'pan' | 'muted'>>) {
+  if (DEMO) { const all = demoTracks(); const t = all.find((x) => x.id === id); if (t) Object.assign(t, patch); localStorage.setItem(demoTracksKey, JSON.stringify(all)); return }
+  const { error } = await supabase!.from('project_tracks').update(patch).eq('id', id)
+  if (error) throw error
+}
+// Usuwa ścieżkę razem z jej nagraniami w telefonie.
+export async function deleteTrack(t: Track, takes: Asset[]) {
+  for (const a of takes.filter((x) => x.meta.track === t.id)) await deleteAsset(a).catch(() => {})
+  if (DEMO) { localStorage.setItem(demoTracksKey, JSON.stringify(demoTracks().filter((x) => x.id !== t.id))); changed(); return }
+  const { error } = await supabase!.from('project_tracks').delete().eq('id', t.id)
+  if (error) throw error
+  changed()
+}
+// +1 ścieżka w każdym projekcie, na stałe dla całego konta, za 1 BRD Coin (decyzja Dawida 6.12.2026).
+export async function buyTrackSlots(): Promise<void> {
+  if (DEMO) {
+    const s = load(); if (!s.sub.active) throw new Error(SLOT_ERR.no_subscription)
+    if (s.balance < 1) throw new Error(SLOT_ERR.insufficient_coins)
+    demoCoins(s, -1, 'project_slot'); save(s)
+    localStorage.setItem('brd-demo-tracks-extra', String(demoExtraTracks() + 1)); changed(); return
+  }
+  const { error } = await supabase!.rpc('buy_account_slot', { p_kind: 'tracks', p_ref: uid() })
+  if (error) throw new Error(limitError(error) ?? 'Nie udało się dokupić ścieżek. Spróbuj ponownie.')
+  changed()
+}
+
+// ---------- limit masterów: co 7 dni od pierwszego mastera, osobno w każdym projekcie ----------
+// Usunięcie mastera nie zwalnia miejsca. Master powstaje w telefonie, więc każdy nowy zgłaszamy serwerowi (master_use).
+export interface MasterWeek { used: number; limit: number; resetsAt: string | null }
+const demoWeekKey = (p: string) => `brd-demo-master-week-${p}`
+function demoWeek(p: string): { start: number; used: number } {
+  try { const w = JSON.parse(localStorage.getItem(demoWeekKey(p)) || ''); if (Date.now() < w.start + 7 * 864e5) return w } catch { /* brak */ }
+  return { start: 0, used: 0 }
+}
+export async function getMasterWeek(projectId: string): Promise<MasterWeek> {
+  if (DEMO) {
+    const w = demoWeek(projectId), lim = await getProjectLimits(projectId)
+    return { used: w.used, limit: lim.masters, resetsAt: w.start ? new Date(w.start + 7 * 864e5).toISOString() : null }
+  }
+  const { data, error } = await supabase!.rpc('master_week_status', { p_project: projectId })
+  if (error) throw error
+  return { used: data.used, limit: data.limit, resetsAt: data.resets_at }
+}
+export async function masterUse(projectId: string): Promise<MasterWeek> {
+  if (DEMO) {
+    const w = demoWeek(projectId), lim = await getProjectLimits(projectId)
+    if (w.used >= lim.masters) throw new Error(SLOT_ERR.limit_masters_week)
+    const n = { start: w.start || Date.now(), used: w.used + 1 }
+    localStorage.setItem(demoWeekKey(projectId), JSON.stringify(n)); return getMasterWeek(projectId)
+  }
+  const { data, error } = await supabase!.rpc('master_use', { p_project: projectId, p_ref: uid() })
+  if (error) throw new Error(isOffline(error) ? 'Do zrobienia mastera potrzebny jest internet (sprawdzam limit).' : limitError(error) ?? errMsg(error))
+  return { used: data.used, limit: data.limit, resetsAt: data.resets_at }
 }

@@ -9,7 +9,7 @@ const APPLE_ROOT_G3 = 'MIICQzCCAcmgAwIBAgIILcX8iNLFS5UwCgYIKoZIzj0EAwMwZzEbMBkGA
 
 export const BUNDLE_ID = Deno.env.get('APPLE_BUNDLE_ID') ?? 'pl.brdstudio.app'
 export const PACKAGE_NAME = Deno.env.get('ANDROID_PACKAGE') ?? 'pl.brdstudio.app'
-export const SUB_PRODUCTS = new Set(['brd_studio_monthly', 'brd_studio'])
+export const SUB_PRODUCTS = new Set(['brd_studio_monthly', 'brd_studio_yearly', 'brd_studio'])
 
 // ---------- Apple ----------
 function verifiers(): SignedDataVerifier[] {
@@ -111,8 +111,10 @@ export async function applyGoogleSubscription(db: SupabaseClient, owner: string 
   let status = G_STATUS[s.subscriptionState] ?? 'expired'
   if (status === 'active' && expires && expires <= new Date()) status = 'expired'
   if (status === 'active' && trial) status = 'trial'
+  // Plan roczny na Androidzie to plan bazowy „yearly” tego samego produktu – baza rozpoznaje go po „brd_studio:yearly”.
+  const product = (item.productId ?? 'brd_studio') + (item.offerDetails?.basePlanId === 'yearly' ? ':yearly' : '')
   const { data, error } = await db.rpc('store_apply_subscription', {
-    p_owner: who, p_platform: 'android', p_product: item.productId ?? 'brd_studio', p_original: original,
+    p_owner: who, p_platform: 'android', p_product: product, p_original: original,
     p_status: status, p_trial_end: trial ? expires?.toISOString() : null, p_period_end: expires?.toISOString() ?? null,
     p_auto_renew: item.autoRenewingPlan?.autoRenewEnabled ?? false,
     p_paid_ref: !trial && (status === 'active' || status === 'grace') && s.latestOrderId ? `gp:${s.latestOrderId}` : null,

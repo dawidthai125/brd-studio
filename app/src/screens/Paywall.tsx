@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Mic, SlidersHorizontal, Sparkles, Wand2, Check, Disc3, FileText } from 'lucide-react'
-import { startTrial, signOut, restorePurchases, BEAT_GEN } from '../lib/api'
+import { startTrial, signOut, restorePurchases, getPlanOffer, BEAT_GEN, type Plan } from '../lib/api'
 import { PurchaseCancelled } from '../lib/store'
 import DeleteAccount from '../components/DeleteAccount'
-import { errText, useToast, Wordmark } from '../components/ui'
+import { errText, useData, useToast, Wordmark } from '../components/ui'
 
 const features = [
-  { ic: Mic, t: 'Nagrywanie na bicie', d: 'Wokal w słuchawkach, bez opóźnień, z wieloma podejściami.' },
-  { ic: SlidersHorizontal, t: 'Miks i BRD TUNE', d: 'Głośność, oczyszczanie i strojenie wokalu jednym ruchem.' },
+  { ic: Mic, t: 'Wokal na kilku ścieżkach', d: 'Główny wokal, dubel, adliby i chórki. Dogrywka fragmentu, pętla i wybór najlepszych podejść.' },
+  { ic: SlidersHorizontal, t: 'Miks i BRD TUNE', d: 'Efekty dobrane automatycznie do głosu i bitu: pogłos, delay do tempa, dubel, harmonie i strojenie.' },
   { ic: Wand2, t: 'Master gotowy do wydania', d: 'Głośność i brzmienie jak w streamingu.' },
   { ic: Disc3, t: 'Katalog bitów BRD Studio', d: 'Gotowe bity w cenie subskrypcji – wybierz i nagrywaj.' },
   { ic: FileText, t: 'Tekst na ekranie przy nagrywaniu', d: 'Notatnik w projekcie, odliczanie i płynne przewijanie tekstu.' },
@@ -18,9 +18,13 @@ const features = [
 export default function Paywall() {
   const toast = useToast()
   const [busy, setBusy] = useState<'buy' | 'restore' | null>(null)
+  const [offer] = useData(getPlanOffer)
+  const [plan, setPlan] = useState<Plan>('monthly')
+  const yearly = !!offer?.yearlyEnabled && plan === 'yearly'
+  const zl = (v: number) => v.toFixed(2).replace('.', ',') + ' zł'
   const go = async () => {
     setBusy('buy')
-    try { await startTrial() } catch (e) { if (!(e instanceof PurchaseCancelled)) toast(errText(e), true) } finally { setBusy(null) }
+    try { await startTrial(offer?.yearlyEnabled ? plan : 'monthly') } catch (e) { if (!(e instanceof PurchaseCancelled)) toast(errText(e), true) } finally { setBusy(null) }
   }
   const doRestore = async () => {
     setBusy('restore')
@@ -40,12 +44,19 @@ export default function Paywall() {
         ))}
       </div>
       <div style={{ flex: 1 }} />
+      {offer?.yearlyEnabled && (
+        <div className="seg" style={{ marginBottom: 10 }}>
+          <button className={plan === 'monthly' ? 'on' : ''} onClick={() => setPlan('monthly')}>Miesięcznie</button>
+          <button className={plan === 'yearly' ? 'on' : ''} onClick={() => setPlan('yearly')}>Rocznie · miesiąc gratis</button>
+        </div>
+      )}
       <div className="price-card">
         <div className="row"><span className="tag hot">3 dni za darmo</span><span className="grow" /><Check size={18} color="var(--ok)" /></div>
         <div className="row" style={{ marginTop: 10, alignItems: 'baseline', gap: 6 }}>
-          <span className="price">39,99 zł</span><span className="muted">/ miesiąc po okresie próbnym</span>
+          <span className="price">{yearly ? zl(offer!.yearlyPrice) : zl(offer?.monthlyPrice ?? 39.99)}</span><span className="muted">/ {yearly ? 'rok' : 'miesiąc'} po okresie próbnym</span>
         </div>
-        <div className="muted small" style={{ marginTop: 4 }}>Anulujesz w dowolnym momencie w ustawieniach sklepu. Bez opłat w okresie próbnym.</div>
+        {yearly && <div className="small" style={{ marginTop: 4 }}>12 miesięcy w cenie 11 · <b>10 BRD Coins co miesiąc</b> · wszystkie limity ×2 (ścieżki, arkusze, mastery, chmura)</div>}
+        <div className="muted small" style={{ marginTop: 4 }}>Okres próbny: miks i master w 2 projektach. Anulujesz w dowolnym momencie w ustawieniach sklepu. Bez opłat w okresie próbnym.</div>
       </div>
       <div className="spacer" />
       <button className="btn primary block" disabled={busy !== null} onClick={go}>{busy === 'buy' ? 'Łączę ze sklepem…' : 'Zacznij 3 dni za darmo'}</button>
@@ -55,7 +66,7 @@ export default function Paywall() {
         <DeleteAccount subActive={false} compact />
       </div>
       <p className="center small dim" style={{ margin: '4px 0 0' }}>
-        Subskrypcja odnawia się automatycznie co miesiąc, dopóki jej nie anulujesz w ustawieniach sklepu. · <Link to="/regulamin">Regulamin</Link> · <Link to="/prywatnosc">Prywatność</Link>
+        Subskrypcja odnawia się automatycznie co {yearly ? 'rok' : 'miesiąc'}, dopóki jej nie anulujesz w ustawieniach sklepu. · <Link to="/regulamin">Regulamin</Link> · <Link to="/prywatnosc">Prywatność</Link>
       </p>
     </div>
   )

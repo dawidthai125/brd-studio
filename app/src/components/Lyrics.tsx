@@ -2,7 +2,7 @@
 // (odliczanie, przybliżanie palcami, powolne przewijanie z regulowaną prędkością).
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Plus, Trash2, Maximize2, Minimize2, Play, Pause, Square, Loader2, Lock, Minus } from 'lucide-react'
-import { listNotes, createNote, saveNote, deleteNote, getProjectLimits, buyProjectSlot, buyCloudProjectSlot, limitError, NOTE_CHARS, type Note, type ProjectLimits } from '../lib/api'
+import { listNotes, createNote, saveNote, deleteNote, getProjectLimits, buyProjectSlot, buyCloudProjectSlot, buyTrackSlots, limitError, NOTE_CHARS, type Note, type ProjectLimits } from '../lib/api'
 import { fmtTime } from '../lib/audio'
 import { ask, errText, useData, useToast } from './ui'
 
@@ -63,16 +63,17 @@ export function useNotes(projectId: string) {
 }
 
 // Przycisk „dokup miejsce za coin” – wspólny dla arkuszy i masterów.
-export function BuySlot({ projectId, kind, cost, onDone }: { projectId: string; kind: 'notes' | 'masters' | 'cloud_projects'; cost: number; onDone: () => void }) {
+export function BuySlot({ projectId, kind, cost, onDone }: { projectId: string; kind: 'notes' | 'masters' | 'cloud_projects' | 'tracks'; cost: number; onDone: () => void }) {
   const toast = useToast()
   const [busy, setBusy] = useState(false)
-  const q = kind === 'notes' ? 'Dokupić arkusz w tym projekcie' : kind === 'masters' ? 'Dokupić miejsce na master w tym projekcie' : 'Dokupić miejsce na kopie w chmurze dla jeszcze jednego projektu'
-  const ok = kind === 'notes' ? 'Dodano miejsce na arkusz' : kind === 'masters' ? 'Dodano miejsce na master' : 'Dodano miejsce w chmurze na kolejny projekt'
+  const q = kind === 'notes' ? 'Dokupić arkusz w tym projekcie' : kind === 'masters' ? 'Dokupić miejsce na master w tym projekcie' : kind === 'tracks' ? 'Dokupić ścieżkę wokalu' : 'Dokupić miejsce na kopie w chmurze dla jeszcze jednego projektu'
+  const ok = kind === 'notes' ? 'Dodano miejsce na arkusz' : kind === 'masters' ? 'Dodano miejsce na master' : kind === 'tracks' ? 'Dodano 1 ścieżkę w każdym projekcie' : 'Dodano miejsce w chmurze na kolejny projekt'
+  const text = kind === 'tracks' ? 'Moneta zostanie pobrana od razu. Dodatkowa ścieżka działa na stałe we wszystkich Twoich projektach.' : kind === 'cloud_projects' ? 'Moneta zostanie pobrana od razu, a miejsce zostaje na koncie na stałe.' : 'Moneta zostanie pobrana od razu, a miejsce zostaje w projekcie na stałe.'
   return (
     <button className="btn sm" disabled={busy} onClick={async () => {
-      if (!(await ask({ title: `${q}?`, text: 'Moneta zostanie pobrana od razu, a miejsce zostaje w projekcie na stałe.', ok: `Dokup za ${cost} coin`, coins: cost }))) return
+      if (!(await ask({ title: `${q}?`, text, ok: `Dokup za ${cost} coin`, coins: cost }))) return
       setBusy(true)
-      try { if (kind === 'cloud_projects') await buyCloudProjectSlot(); else await buyProjectSlot(projectId, kind); toast(ok); onDone() }
+      try { if (kind === 'cloud_projects') await buyCloudProjectSlot(); else if (kind === 'tracks') await buyTrackSlots(); else await buyProjectSlot(projectId, kind); toast(ok); onDone() }
       catch (e) { toast(errText(e), true) } finally { setBusy(false) }
     }}>{busy ? <Loader2 size={16} className="spin" /> : <span className="coin-dot" style={{ width: 16, height: 16, fontSize: 9 }}>B</span>}+1 za {cost} coin</button>
   )

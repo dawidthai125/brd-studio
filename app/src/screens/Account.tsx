@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Crown, LogOut, Shield, FileText, Trash2, ChevronRight, Plus, Minus } from 'lucide-react'
-import { getSubscription, getBalance, getLedger, getPacks, buyPack, signOut, currentUser, demoFirstPayment, restorePurchases, BEAT_GEN, type CoinPack } from '../lib/api'
+import { Crown, LogOut, Shield, FileText, Trash2, ChevronRight, Plus, Minus, Gauge } from 'lucide-react'
+import { perfTracks, type PerfResult } from '../lib/audio'
+import { getSubscription, getTrialStatus, trialReset, getBalance, getLedger, getPacks, buyPack, signOut, currentUser, demoFirstPayment, restorePurchases, BEAT_GEN, type CoinPack } from '../lib/api'
 import { DEMO } from '../lib/supabase'
 import { manageSubscription, NATIVE, PurchaseCancelled } from '../lib/store'
 import DeleteAccount from '../components/DeleteAccount'
-import { DemoBanner, Sheet, TopBar, useData, useToast, errText } from '../components/ui'
+import { DemoBanner, Sheet, TopBar, useData, useToast, errText, ask } from '../components/ui'
 
 const REASONS: Record<string, string> = {
   subscription_grant: 'Monety z abonamentu', purchase: 'Zakup pakietu', beat_generation: 'Wygenerowany bit',
@@ -18,9 +19,20 @@ export default function Account() {
   const [user] = useData(currentUser)
   const [sub] = useData(getSubscription)
   const [bal] = useData(getBalance)
+  const [trial, reloadTrial] = useData(getTrialStatus)
   const [ledger] = useData(getLedger)
   const [packs] = useData(getPacks)
   const [busy, setBusy] = useState<string | null>(null)
+  const [perf, setPerf] = useState<{ rows: PerfResult[]; err?: string; running: boolean } | null>(null)
+  const runPerf = async () => {
+    const rows: PerfResult[] = []
+    setPerf({ rows, running: true })
+    for (const n of [4, 8, 12, 16]) {
+      try { rows.push(await perfTracks(n)); setPerf({ rows: [...rows], running: true }) }
+      catch (e) { setPerf({ rows: [...rows], running: false, err: `${n} ścieżek: ${errText(e)}` }); return }
+    }
+    setPerf({ rows: [...rows], running: false })
+  }
 
   const buy = async (p: CoinPack) => {
     setBusy(p.product_id)
@@ -66,13 +78,26 @@ export default function Account() {
         <div className="grow">
           <div className="item-title">BRD Studio</div>
           <div className="item-sub">
-            {sub?.status === 'trial' && `Okres próbny · zostało ${daysLeft} dni, potem 39,99 zł/mies.`}
+            {sub?.status === 'trial' && `Okres próbny · zostało ${daysLeft} dni, potem ${sub.plan === 'yearly' ? '439,89 zł/rok' : '39,99 zł/mies.'}`}
+            {sub?.status === 'active' && (sub.plan === 'yearly' ? 'Plan roczny · limity ×2 · ' : 'Plan miesięczny · ')}
             {sub?.status === 'active' && (sub.autoRenew === false ? `Aktywna · wygasa za ${daysLeft} dni, bez odnowienia` : `Aktywna · odnowienie za ${daysLeft} dni`)}
             {(sub?.status === 'none' || sub?.status === 'expired') && 'Nieaktywna'}
           </div>
         </div>
         <span className={'tag ' + (sub?.active ? 'ok' : 'warn')}>{sub?.active ? 'Aktywna' : 'Brak'}</span>
       </div>
+      {trial?.trial && (
+        <div className="card" style={{ marginTop: 10 }}>
+          <div style={{ fontWeight: 700 }}>Okres próbny: miks i master w {trial.used}/{trial.limit} projektach</div>
+          <div className="small muted">Usunięcie projektu nie zwraca miejsca. Pełny dostęp masz po pierwszej płatności.</div>
+          {trial.used >= trial.limit && trial.resetsLeft > 0 && (
+            <button className="btn sm block" style={{ marginTop: 10 }} disabled={busy !== null} onClick={async () => {
+              if (!(await ask({ title: 'Odnowić limit okresu próbnego?', text: 'Dostaniesz miejsce na 2 kolejne projekty. Odnowić możesz tylko raz.', ok: 'Odnów limit' }))) return
+              setBusy('trial'); try { await trialReset(); reloadTrial(); toast('Limit odnowiony: 2 kolejne projekty') } catch (e) { toast(errText(e), true) } finally { setBusy(null) }
+            }}>Odnów limit (jednorazowo)</button>
+          )}
+        </div>
+      )}
       {NATIVE && !DEMO && (
         <div className="row" style={{ marginTop: 10, gap: 8 }}>
           {sub?.active && <button className="btn sm grow" onClick={() => void manageSubscription()}>Zarządzaj subskrypcją</button>}
@@ -105,6 +130,12 @@ export default function Account() {
         ].map(({ ic: Ic, t, to }) => (
           <Link key={t} to={to} className="row" style={{ padding: 16, borderBottom: '1px solid var(--line)', color: 'inherit', textDecoration: 'none' }}><Ic size={20} color="var(--muted)" /><span className="grow">{t}</span><ChevronRight size={18} color="var(--dim)" /></Link>
         ))}
+        <button className="row" style={{ padding: 16, width: '100%', borderBottom: '1px solid var(--line)' }} disabled={perf?.running} onClick={() => void runPerf()}><Gauge size={20} color="var(--muted)" /><span className="grow" style={{ textAlign: 'left' }}>{perf?.running ? 'Test wydajności trwa…' : 'Test wydajności telefonu'}</span></button>
+        {perf && <div className="small" style={{ padding: '8px 16px', borderBottom: '1px solid var(--line)' }} data-testid="perf">
+          {perf.rows.map((r) => <div key={r.tracks}>{r.tracks} ścieżek × 3 min: przygotowanie {String(r.bakeS).replace('.', ',')} s, miks {String(r.mixS).replace('.', ',')} s ({String(r.speed).replace('.', ',')}× szybciej niż odtwarzanie), ok. {r.mb} MB</div>)}
+          {perf.err && <div style={{ color: '#FF5A5A' }}>Błąd: {perf.err}</div>}
+          {!perf.running && !perf.err && <div className="muted">Test zakończony.</div>}
+        </div>}
         <button className="row" style={{ padding: 16, width: '100%' }} onClick={() => void signOut()}><LogOut size={20} color="var(--muted)" /><span className="grow" style={{ textAlign: 'left' }}>Wyloguj</span></button>
       </div>
       <DeleteAccount subActive={!!sub?.active} />
