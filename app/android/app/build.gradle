@@ -43,6 +43,7 @@ android {
         release {
             if (System.getenv("BRD_KEYSTORE_FILE")) signingConfig signingConfigs.release
             minifyEnabled true
+            shrinkResources true // R8 usuwa też nieużywane zasoby (zalecenie Google Play: mniej pamięci)
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }

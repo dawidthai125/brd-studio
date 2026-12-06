@@ -7,7 +7,12 @@ import { delaySeconds, type DelayDiv, type VocalStyle } from './tracks'
 
 let ctx: AudioContext | null = null
 export function audioCtx(): AudioContext {
-  if (!ctx || ctx.state === 'closed') ctx = new AudioContext({ latencyHint: 'interactive' })
+  if (!ctx || ctx.state === 'closed') {
+    // iOS: sesję ustawiamy PRZED utworzeniem kontekstu – kontekst bierze wtedy właściwą częstotliwość sprzętu.
+    const s = (navigator as Nav).audioSession
+    if (s && s.type === 'auto') { try { s.type = 'playback' } catch { /* starszy system */ } }
+    ctx = new AudioContext({ latencyHint: 'interactive' })
+  }
   // iOS: oprócz 'suspended' jest też 'interrupted' (po rozmowie, Siri, innej aplikacji) – wznawiamy każdy stan poza 'running'.
   if ((ctx.state as string) !== 'running') void ctx.resume().catch(() => {})
   return ctx
@@ -18,7 +23,11 @@ export function audioCtx(): AudioContext {
 type Nav = Navigator & { audioSession?: { type: string } }
 export function setAudioSession(type: 'playback' | 'play-and-record') {
   const s = (navigator as Nav).audioSession
-  if (s && s.type !== type) { try { s.type = type } catch { /* starszy system */ } }
+  if (!s || s.type === type) return
+  try { s.type = type } catch { return }
+  // Zmiana sesji na iOS przestawia częstotliwość sprzętu (np. 44,1 → 48 kHz). Stary kontekst gra wtedy z przeskokami,
+  // zwalnia i przyspiesza – zamykamy go, następne odtwarzanie/nagrywanie dostaje nowy, zgodny ze sprzętem.
+  if (ctx) { const old = ctx; ctx = null; workletReady = null; void old.close().catch(() => {}) }
 }
 // Starszy iOS bez navigator.audioSession: krótki cichy <audio> odtworzony w geście przełącza sesję na odtwarzanie,
 // więc Web Audio gra także przy włączonym przełączniku wyciszenia.
