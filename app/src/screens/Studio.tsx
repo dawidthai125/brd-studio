@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Download, Wand2, Loader2, MoreHorizontal, Pencil, Music2, Disc3, Cloud, CloudUpload, Smartphone } from 'lucide-react'
+import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Download, Wand2, Loader2, MoreHorizontal, Pencil, Music2, Disc3, Cloud, CloudUpload, Smartphone, Film } from 'lucide-react'
 import { getProject, updateProject, deleteProject, listAssets, listCatalog, setProjectBeat, uploadAsset, deleteAsset, assetUrl, limitError, cloudCopy, getCloudLimits, BEAT_GEN, type Asset,
   listTracks, createTrack, updateTrack, deleteTrack, updateAssetMeta, getTrialStatus, trialClaim, getMasterWeek, masterUse, MAIN_TRACK, type Track, type TrackRole } from '../lib/api'
 import { useNotes, LyricsCard, Prompter, BuySlot, countdownSecs, setCountdownSecs, openLyricsOnRec, setOpenLyricsOnRec } from '../components/Lyrics'
@@ -12,6 +12,7 @@ import { vocalEq } from '../lib/spectrum'
 import { neededVocalGain, tooQuiet, VOCAL_GAIN_MAX, mono, fitPeak } from '../lib/levels'
 import { saveFile } from '../lib/save'
 import { exportProject } from '../lib/backup'
+import { ClipSheet } from '../components/Clip'
 import { brdTune, estimateKey, keyId, keyName, parseKey, NOTES, type Key } from '../lib/tune'
 import { Sheet, Switch, TopBar, Wave, useData, useToast, errText, ask } from '../components/ui'
 import { BeatRow, beatName, beatInfo, pickAndUploadBeat, BEAT_ACCEPT } from './Beats'
@@ -480,6 +481,8 @@ export default function Studio() {
   const [pickOpen, setPickOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [backupBusy, setBackupBusy] = useState(false)
+  const [clipAudio, setClipAudio] = useState<AudioBuffer | null>(null)
+  const [clipOpen, setClipOpen] = useState(false)
   const file = useRef<HTMLInputElement>(null)
   const setBeat = async (a: Asset) => {
     await setProjectBeat(id, a)
@@ -682,6 +685,7 @@ export default function Studio() {
               <div className="dim">{new Date(m.created_at).toLocaleString('pl-PL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div></div>
             <div className="row" style={{ gap: 4, marginLeft: 'auto' }}>
             <button className="icon-btn" onClick={async () => { const u = await assetUrl(m); if (u) { const b = await (await fetch(u)).blob(); await download(b, `${project?.title || 'BRD'} - master.wav`, toast) } }} aria-label="Pobierz"><Download size={18} /></button>
+            <button className="icon-btn" onClick={async () => { const u = await assetUrl(m); if (!u) return; try { setClipAudio(await loadBuffer(u, false)); setClipOpen(true) } catch (e) { toast(errText(e), true) } }} aria-label="Klip MP4"><Film size={18} /></button>
             {m.meta.local && !m.meta.cloud_id
               ? <button className="icon-btn" disabled={copying !== null || cloudFull} onClick={() => void saveToCloud(m)} aria-label="Zapisz kopię w chmurze">{copying === m.id ? <Loader2 size={18} className="spin" /> : <CloudUpload size={18} />}</button>
               : <span className="icon-btn" title={m.meta.local ? 'Telefon + chmura' : 'Tylko w chmurze'} aria-label="Zapisany w chmurze" style={{ color: 'var(--ok)' }}><Cloud size={18} /></span>}
@@ -696,6 +700,7 @@ export default function Studio() {
         onRecord={() => void startRec()} onStop={stopAll} onPlay={() => toggle(vocal ? 'mix' : 'beat')}
         onClose={() => setPrompterOpen(false)} />}
 
+      <ClipSheet open={clipOpen} onClose={() => { setClipOpen(false); setClipAudio(null) }} audio={clipAudio} title={project?.title ?? 'BRD'} onSave={(b, n) => download(b, n, toast)} />
       <input ref={file} type="file" accept={BEAT_ACCEPT} hidden onChange={(e) => onFile(e.target.files?.[0])} />
 
       <Sheet open={pickOpen} onClose={() => setPickOpen(false)}>

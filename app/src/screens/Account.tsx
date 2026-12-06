@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Crown, LogOut, Shield, FileText, Trash2, ChevronRight, Plus, Minus, Gauge } from 'lucide-react'
 import { perfTracks, type PerfResult } from '../lib/audio'
+import { clipSupport } from '../lib/clip'
 import { getSubscription, getTrialStatus, trialReset, getBalance, getLedger, getPacks, buyPack, signOut, currentUser, demoFirstPayment, restorePurchases, BEAT_GEN, type CoinPack } from '../lib/api'
 import { DEMO } from '../lib/supabase'
 import { manageSubscription, NATIVE, PurchaseCancelled } from '../lib/store'
@@ -23,15 +24,16 @@ export default function Account() {
   const [ledger] = useData(getLedger)
   const [packs] = useData(getPacks)
   const [busy, setBusy] = useState<string | null>(null)
-  const [perf, setPerf] = useState<{ rows: PerfResult[]; err?: string; running: boolean } | null>(null)
+  const [perf, setPerf] = useState<{ rows: PerfResult[]; err?: string; running: boolean; clip?: string } | null>(null)
   const runPerf = async () => {
     const rows: PerfResult[] = []
-    setPerf({ rows, running: true })
+    const clip = await clipSupport().then((s) => `Klip MP4: ${s.method === 'webcodecs' ? 'szybka metoda (WebCodecs)' : s.method === 'recorder' ? 'w czasie rzeczywistym (MediaRecorder)' : 'nie działa'} – ${s.detail}`).catch((e) => `Klip MP4: błąd ${errText(e)}`)
+    setPerf({ rows, running: true, clip })
     for (const n of [4, 8, 12, 16]) {
-      try { rows.push(await perfTracks(n)); setPerf({ rows: [...rows], running: true }) }
-      catch (e) { setPerf({ rows: [...rows], running: false, err: `${n} ścieżek: ${errText(e)}` }); return }
+      try { rows.push(await perfTracks(n)); setPerf((p) => ({ ...p!, rows: [...rows], running: true })) }
+      catch (e) { setPerf((p) => ({ ...p!, rows: [...rows], running: false, err: `${n} ścieżek: ${errText(e)}` })); return }
     }
-    setPerf({ rows: [...rows], running: false })
+    setPerf((p) => ({ ...p!, rows: [...rows], running: false }))
   }
 
   const buy = async (p: CoinPack) => {
@@ -132,6 +134,7 @@ export default function Account() {
         ))}
         <button className="row" style={{ padding: 16, width: '100%', borderBottom: '1px solid var(--line)' }} disabled={perf?.running} onClick={() => void runPerf()}><Gauge size={20} color="var(--muted)" /><span className="grow" style={{ textAlign: 'left' }}>{perf?.running ? 'Test wydajności trwa…' : 'Test wydajności telefonu'}</span></button>
         {perf && <div className="small" style={{ padding: '8px 16px', borderBottom: '1px solid var(--line)' }} data-testid="perf">
+          {perf.clip && <div style={{ marginBottom: 4 }}>{perf.clip}</div>}
           {perf.rows.map((r) => <div key={r.tracks}>{r.tracks} ścieżek × 3 min: przygotowanie {String(r.bakeS).replace('.', ',')} s, miks {String(r.mixS).replace('.', ',')} s ({String(r.speed).replace('.', ',')}× szybciej niż odtwarzanie), ok. {r.mb} MB</div>)}
           {perf.err && <div style={{ color: '#FF5A5A' }}>Błąd: {perf.err}</div>}
           {!perf.running && !perf.err && <div className="muted">Test zakończony.</div>}
