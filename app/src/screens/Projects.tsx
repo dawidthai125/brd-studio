@@ -1,5 +1,7 @@
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Disc3, Mic, ChevronRight, Plus } from 'lucide-react'
+import { Disc3, Mic, ChevronRight, Plus, FolderOpen, Loader2 } from 'lucide-react'
+import { importProject } from '../lib/backup'
 import { listProjects, createProject } from '../lib/api'
 import { DemoBanner, TopBar, useData, useToast, errText } from '../components/ui'
 
@@ -17,6 +19,18 @@ export default function Projects() {
   const toast = useToast()
   const [projects, , loading] = useData(listProjects)
   const add = async () => { try { const p = await createProject('Nowy numer'); nav(`/p/${p.id}`) } catch (e) { toast(errText(e), true) } }
+  const file = useRef<HTMLInputElement>(null)
+  const [importing, setImporting] = useState<string | null>(null)
+  const onImport = async (f?: File) => {
+    if (file.current) file.current.value = ''
+    if (!f) return
+    setImporting('Wczytuję')
+    try {
+      const r = await importProject(f, setImporting)
+      toast(r.skipped.length ? `Projekt wczytany. Pominięto: ${r.skipped.join(', ')}.` : 'Projekt wczytany z kopii', r.skipped.length > 0)
+      nav(`/p/${r.projectId}`)
+    } catch (e) { toast(errText(e), true) } finally { setImporting(null) }
+  }
 
   return (
     <div className="screen">
@@ -30,6 +44,9 @@ export default function Projects() {
           <button className="btn primary" onClick={add}><Plus size={20} />Nowy projekt</button>
         </div>
       )}
+      <input ref={file} type="file" accept=".brdproj,application/zip,application/octet-stream" hidden onChange={(e) => void onImport(e.target.files?.[0])} />
+      <button className="btn ghost sm" style={{ marginBottom: 8 }} disabled={!!importing} onClick={() => file.current?.click()}>
+        {importing ? <><Loader2 size={16} className="spin" />{importing}…</> : <><FolderOpen size={16} />Wczytaj kopię projektu</>}</button>
       {projects?.map((p) => {
         const step = (p.beat_asset_id || p.catalog_beat_id) ? 'Bit wybrany' : 'Wybierz bit'
         return (

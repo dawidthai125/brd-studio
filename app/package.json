@@ -18,6 +18,7 @@
     "@capgo/capacitor-social-login": "^9.0.0",
     "@capgo/native-purchases": "^9.0.0",
     "@supabase/supabase-js": "^2.120.0",
+    "fflate": "^0.8.2",
     "lucide-react": "^1.87.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

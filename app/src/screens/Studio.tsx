@@ -11,6 +11,7 @@ import { master as runMaster } from '../lib/master'
 import { vocalEq } from '../lib/spectrum'
 import { neededVocalGain, tooQuiet, VOCAL_GAIN_MAX, mono, fitPeak } from '../lib/levels'
 import { saveFile } from '../lib/save'
+import { exportProject } from '../lib/backup'
 import { brdTune, estimateKey, keyId, keyName, parseKey, NOTES, type Key } from '../lib/tune'
 import { Sheet, Switch, TopBar, Wave, useData, useToast, errText, ask } from '../components/ui'
 import { BeatRow, beatName, beatInfo, pickAndUploadBeat, BEAT_ACCEPT } from './Beats'
@@ -478,6 +479,7 @@ export default function Studio() {
   // wybór bitu
   const [pickOpen, setPickOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [backupBusy, setBackupBusy] = useState(false)
   const file = useRef<HTMLInputElement>(null)
   const setBeat = async (a: Asset) => {
     await setProjectBeat(id, a)
@@ -722,6 +724,11 @@ export default function Studio() {
 
       <Sheet open={menuOpen} onClose={() => setMenuOpen(false)}>
         <button className="btn block" onClick={async () => { const t = prompt('Nazwa numeru', project?.title); if (t?.trim()) await updateProject(id, { title: t.trim().slice(0, 120) }); setMenuOpen(false) }}><Pencil size={18} />Zmień nazwę</button>
+        <button className="btn block" disabled={backupBusy} onClick={async () => {
+          setBackupBusy(true)
+          try { const { blob, name } = await exportProject(id); await download(blob, name, toast) } catch (e) { toast(errText(e), true) } finally { setBackupBusy(false) }
+        }}>{backupBusy ? <Loader2 size={18} className="spin" /> : <Download size={18} />}Zapisz kopię projektu</button>
+        <p className="small dim" style={{ margin: '6px 0 0' }}>Jeden plik z nagraniami, tekstami i ustawieniami. Zapisz go w Plikach, iCloud albo na Dysku Google – wczytasz go na liście projektów, także na innym telefonie.</p>
         <div className="spacer" />
         <button className="btn block danger" onClick={async () => {
           const st = await getTrialStatus().catch(() => null)
