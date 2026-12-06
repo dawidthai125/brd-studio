@@ -15,7 +15,7 @@ export function BackButton() {
   pathRef.current = path
 
   useEffect(() => {
-    if (!Capacitor.isNativePlatform()) return
+    if (Capacitor.getPlatform() !== 'android') return
     const handle = App.addListener('backButton', () => {
       // 1. Otwarte okno (potwierdzenie, wybór) – zamknij je jak dotknięcie tła.
       const sheets = document.querySelectorAll<HTMLElement>('.sheet-bg')
