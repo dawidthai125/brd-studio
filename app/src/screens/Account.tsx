@@ -80,7 +80,7 @@ export default function Account() {
         <div className="grow">
           <div className="item-title">BRD Studio</div>
           <div className="item-sub">
-            {sub?.status === 'trial' && `Okres próbny · zostało ${daysLeft} dni, potem ${sub.plan === 'yearly' ? '439,89 zł/rok' : '39,99 zł/mies.'}`}
+            {sub?.status === 'trial' && `Okres próbny · zostało ${daysLeft} dni, potem ${sub.plan === 'yearly' ? '439,99 zł/rok' : '39,99 zł/mies.'}`}
             {sub?.status === 'active' && (sub.plan === 'yearly' ? 'Plan roczny · limity ×2 · ' : 'Plan miesięczny · ')}
             {sub?.status === 'active' && (sub.autoRenew === false ? `Aktywna · wygasa za ${daysLeft} dni, bez odnowienia` : `Aktywna · odnowienie za ${daysLeft} dni`)}
             {(sub?.status === 'none' || sub?.status === 'expired') && 'Nieaktywna'}

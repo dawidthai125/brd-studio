@@ -66,9 +66,9 @@ export function useNotes(projectId: string) {
 export function BuySlot({ projectId, kind, cost, onDone }: { projectId: string; kind: 'notes' | 'masters' | 'cloud_projects' | 'tracks'; cost: number; onDone: () => void }) {
   const toast = useToast()
   const [busy, setBusy] = useState(false)
-  const q = kind === 'notes' ? 'Dokupić arkusz w tym projekcie' : kind === 'masters' ? 'Dokupić miejsce na master w tym projekcie' : kind === 'tracks' ? 'Dokupić ścieżkę wokalu' : 'Dokupić miejsce na kopie w chmurze dla jeszcze jednego projektu'
-  const ok = kind === 'notes' ? 'Dodano miejsce na arkusz' : kind === 'masters' ? 'Dodano miejsce na master' : kind === 'tracks' ? 'Dodano 1 ścieżkę w każdym projekcie' : 'Dodano miejsce w chmurze na kolejny projekt'
-  const text = kind === 'tracks' ? 'Moneta zostanie pobrana od razu. Dodatkowa ścieżka działa na stałe we wszystkich Twoich projektach.' : kind === 'cloud_projects' ? 'Moneta zostanie pobrana od razu, a miejsce zostaje na koncie na stałe.' : kind === 'masters' ? 'Moneta zostanie pobrana od razu. Limit masterów w tym projekcie rośnie o 1 na stałe – co tydzień możesz zrobić o jeden master więcej.' : 'Moneta zostanie pobrana od razu, a miejsce zostaje w projekcie na stałe.'
+  const q = kind === 'notes' ? 'Dokupić arkusz w tym projekcie' : kind === 'masters' ? 'Dokupić jeszcze 1 master na tydzień' : kind === 'tracks' ? 'Dokupić ścieżkę wokalu' : 'Dokupić miejsce na kopie w chmurze dla jeszcze jednego projektu'
+  const ok = kind === 'notes' ? 'Dodano miejsce na arkusz' : kind === 'masters' ? 'Dodano 1 master na tydzień' : kind === 'tracks' ? 'Dodano 1 ścieżkę w każdym projekcie' : 'Dodano miejsce w chmurze na kolejny projekt'
+  const text = kind === 'tracks' ? 'Moneta zostanie pobrana od razu. Dodatkowa ścieżka działa na stałe we wszystkich Twoich projektach.' : kind === 'cloud_projects' ? 'Moneta zostanie pobrana od razu, a miejsce zostaje na koncie na stałe.' : kind === 'masters' ? 'Moneta zostanie pobrana od razu. Tygodniowy limit masterów na Twoim koncie rośnie o 1 na stałe – co tydzień możesz zrobić o jeden master więcej, w dowolnym projekcie.' : 'Moneta zostanie pobrana od razu, a miejsce zostaje w projekcie na stałe.'
   return (
     <button className="btn sm" disabled={busy} onClick={async () => {
       if (!(await ask({ title: `${q}?`, text, ok: `Dokup za ${cost} coin`, coins: cost }))) return

@@ -5,6 +5,7 @@ import {
   getProject, createProject, updateProject, listAssets, assetUrl, uploadAsset, listNotes, createNote, saveNote,
   listTracks, createTrack, updateTrack, listCatalog, isCatalog, NOTE_CHARS, type Asset, type Track, type TrackRole,
 } from './api'
+import { fileToMp3 } from './mp3'
 
 const FORMAT = 'brdproj'
 const VERSION = 1
@@ -35,11 +36,16 @@ export async function exportProject(id: string, onStep?: (t: string) => void): P
   for (const a of [...assets.filter((x) => x.kind !== 'beat' && !x.meta.cloud_of), ...(own && !isCatalog(own) ? [own] : [])]) {
     const u = await assetUrl(a)
     if (!u) continue
-    const b = await (await fetch(u)).blob()
-    const mime = String(a.meta.mime || b.type || 'audio/wav')
+    onStep?.(`Kompresuję nagrania (${list.length + 1})`)
+    const raw = await (await fetch(u)).blob()
+    const rawMime = String(a.meta.mime || raw.type || 'audio/wav')
+    // nagrania w kopii zawsze jako MP3 – kopia jest ok. 10× mniejsza; nieudana kompresja zostawia oryginał
+    const b = /wav|wave|pcm/i.test(rawMime) ? await fileToMp3(new Blob([raw], { type: 'audio/wav' })).catch(() => raw) : raw
+    const mime = b === raw ? rawMime : 'audio/mpeg'
     const file = `audio/${a.id}.${extOf(mime)}`
     files[file] = new Uint8Array(await b.arrayBuffer())
-    const { local: _l, cloud_id: _c, cloud: _x, ...meta } = a.meta
+    const { local: _l, cloud_id: _c, cloud: _x, mime: _m, size: _s, ...rest } = a.meta
+    const meta = isCatalog(a) || a.kind !== 'beat' ? rest : { ...rest, size: a.meta.size } // rozmiar własnego bitu: rozpoznanie duplikatu przy wczytaniu
     list.push({ id: a.id, kind: a.kind, file, mime, meta, created_at: a.created_at })
   }
   const settings: Record<string, string> = {}

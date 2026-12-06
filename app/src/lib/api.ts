@@ -113,7 +113,7 @@ export async function getSubscription(): Promise<Subscription> {
 // Plan roczny: widoczny dopiero, gdy Dawid go włączy (app_config store.yearly_enabled) i produkt jest w sklepach.
 export interface PlanOffer { yearlyEnabled: boolean; yearlyPrice: number; monthlyPrice: number }
 export async function getPlanOffer(): Promise<PlanOffer> {
-  const base = { yearlyEnabled: false, yearlyPrice: 439.89, monthlyPrice: 39.99 }
+  const base = { yearlyEnabled: false, yearlyPrice: 439.99, monthlyPrice: 39.99 }
   if (DEMO) return { ...base, yearlyEnabled: localStorage.getItem('brd-demo-yearly') === 'on' }
   const { data } = await supabase!.from('app_config').select('value').eq('key', 'store').maybeSingle()
   const v = (data?.value ?? {}) as { yearly_enabled?: boolean; yearly_price_pln?: number }
@@ -382,7 +382,7 @@ const SLOT_ERR: Record<string, string> = {
   limit_notes: 'W tym projekcie nie ma już miejsca na kolejny arkusz. Dokup miejsce za 1 BRD Coin albo usuń stary arkusz.',
   limit_masters: 'W tym projekcie nie ma już miejsca na kolejny master. Dokup miejsce za 1 BRD Coin albo usuń stary master.',
   limit_tracks: 'W tym projekcie nie ma już miejsca na kolejną ścieżkę. Dokup ścieżkę za 1 BRD Coin (działa we wszystkich projektach) albo usuń nieużywaną.',
-  limit_masters_week: 'W tym tygodniu zrobiłeś już wszystkie mastery w tym projekcie. Dokup miejsce za 1 BRD Coin albo poczekaj na odnowienie limitu.',
+  limit_masters_week: 'W tym tygodniu zrobiłeś już wszystkie mastery na koncie. Dokup 1 master za 1 BRD Coin albo poczekaj na odnowienie limitu.',
   limit_trial_projects: 'W okresie próbnym miks i master możesz zrobić w 2 projektach. Pełny dostęp masz po pierwszej płatności.',
   no_resets_left: 'Limit okresu próbnego można odnowić tylko raz.',
   limit_cloud_projects: 'Kopie w chmurze masz już w maksymalnej liczbie projektów. Dokup miejsce na kolejny projekt za 1 BRD Coin albo usuń kopie z innego projektu.',
@@ -573,10 +573,10 @@ export async function buyTrackSlots(): Promise<void> {
   changed()
 }
 
-// ---------- limit masterów: co 7 dni od pierwszego mastera, osobno w każdym projekcie ----------
+// ---------- limit masterów: co 7 dni od pierwszego mastera, jeden na całe konto ----------
 // Usunięcie mastera nie zwalnia miejsca. Master powstaje w telefonie, więc każdy nowy zgłaszamy serwerowi (master_use).
 export interface MasterWeek { used: number; limit: number; resetsAt: string | null }
-const demoWeekKey = (p: string) => `brd-demo-master-week-${p}`
+const demoWeekKey = (_p: string) => 'brd-demo-master-week'
 function demoWeek(p: string): { start: number; used: number } {
   try { const w = JSON.parse(localStorage.getItem(demoWeekKey(p)) || ''); if (Date.now() < w.start + 7 * 864e5) return w } catch { /* brak */ }
   return { start: 0, used: 0 }

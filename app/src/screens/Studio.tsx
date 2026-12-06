@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Download, Wand2, Loader2, MoreHorizontal, Pencil, Music2, Disc3, Cloud, CloudUpload, Smartphone, Film } from 'lucide-react'
+import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Download, Wand2, Loader2, MoreHorizontal, Pencil, Music2, Disc3, Cloud, CloudUpload, Smartphone, Film, Share2 } from 'lucide-react'
 import { getProject, updateProject, deleteProject, listAssets, listCatalog, setProjectBeat, uploadAsset, deleteAsset, assetUrl, limitError, cloudCopy, getCloudLimits, BEAT_GEN, type Asset,
   listTracks, createTrack, updateTrack, deleteTrack, updateAssetMeta, getTrialStatus, trialClaim, getMasterWeek, masterUse, MAIN_TRACK, type Track, type TrackRole } from '../lib/api'
 import { useNotes, LyricsCard, Prompter, BuySlot, countdownSecs, setCountdownSecs, openLyricsOnRec, setOpenLyricsOnRec } from '../components/Lyrics'
@@ -11,8 +11,9 @@ import { TrackChips, TrackMixer, FragmentPanel, StylePanel, type Fragment } from
 import { master as runMaster } from '../lib/master'
 import { vocalEq } from '../lib/spectrum'
 import { neededVocalGain, tooQuiet, VOCAL_GAIN_MAX, mono, fitPeak } from '../lib/levels'
-import { saveFile } from '../lib/save'
+import { saveFile, saveToDevice } from '../lib/save'
 import { exportProject } from '../lib/backup'
+import { toMp3 } from '../lib/mp3'
 import { ClipSheet } from '../components/Clip'
 import { brdTune, estimateKey, keyId, keyName, parseKey, NOTES, type Key } from '../lib/tune'
 import { Sheet, Switch, TopBar, Wave, useData, useToast, errText, ask } from '../components/ui'
@@ -343,10 +344,12 @@ export default function Studio() {
       countTimer.current = null; setCount(0); begin()
     }, 1000)
   }
-  // dogrywka kończy się sama pół sekundy po końcu fragmentu
+  // dogrywka kończy się sama pół sekundy po końcu fragmentu; każde nagranie najpóźniej razem z końcem bitu
   useEffect(() => {
+    if (recState !== 'on') return
     const p = recPunch.current
-    if (recState === 'on' && p && recT >= p.to - recFrom.current + 0.5) void stopRec()
+    if (p && recT >= p.to - recFrom.current + 0.5) void stopRec()
+    else if (beatDur > 0 && recT >= beatDur - recFrom.current) { toast('Koniec bitu – nagranie zapisane'); void stopRec() }
   }, [recT, recState]) // eslint-disable-line react-hooks/exhaustive-deps
   // Android/iOS odcinają mikrofon aplikacji w tle – zamiast nagrywać ciszę, zapisz nagranie do tego miejsca.
   const leftApp = useRef(false)
@@ -400,12 +403,14 @@ export default function Studio() {
       const latency = rec.current.latency, bleed = rec.current.bleedDb, clipped = rec.current.clipped
       rec.current.close()
       const buf = await loadBuffer(blob)
+      // podejście zapisujemy jako MP3 (ok. 10× mniej miejsca); gdyby kodowanie się nie udało – zostaje WAV
+      const file = await toMp3(buf).catch(() => blob)
       const pr = recPunch.current
       const punchRange = pr ? { from: pr.from, to: Math.min(pr.to, recFrom.current + buf.duration) } : null
       if (punchRange && punchRange.to - punchRange.from < 0.3) { toast('Dogrywka za krótka – nagranie skończyło się przed fragmentem.', true); return }
       const punchName = punchRange ? `Dogrywka ${fmtTime(punchRange.from)}–${fmtTime(punchRange.to)}` : null
       const p: PendingTake = {
-        blob, left: leftApp.current, deferred: false,
+        blob: file, left: leftApp.current, deferred: false,
         meta: { name: punchName ?? `Podejście ${nextTakeNo(fullOf(takesOf(recTrack.current)))}`, duration: Math.round(buf.duration * 10) / 10, latency, ...(bleed ? { bleed_removed_db: bleed } : {}), ...(clipped ? { clipped: true } : {}),
           at: recFrom.current, ...(recTrack.current !== MAIN_TRACK ? { track: recTrack.current } : {}), ...(punchRange ? { punch: punchRange } : {}) },
         msg: (bleed ? `Nagranie zapisane. Usunięto bit z mikrofonu (−${bleed} dB).` : 'Nagranie zapisane.') + (clipped ? ' Uwaga: w nagraniu jest przester – nagraj ciszej albo odsuń telefon.' : ''),
@@ -455,7 +460,8 @@ export default function Studio() {
       const mixBuf = await renderMix(beatBuf, vocal, vocalMix, extras)
       // bez tego głośny wokal + bit dają w pliku twardy przester (WAV obcina > 0 dBFS)
       const cut = fitPeak(Array.from({ length: mixBuf.numberOfChannels }, (_, i) => mixBuf.getChannelData(i)))
-      await download(toWav(mixBuf), `${project?.title || 'BRD'} - miks.wav`, toast)
+      const file = await toMp3(mixBuf).catch(() => toWav(mixBuf))
+      await download(file, `${project?.title || 'BRD'} - miks.${file.type === 'audio/mpeg' ? 'mp3' : 'wav'}`, toast)
       if (cut > 0) toast(`Miks był za głośny – ściszyłem cały plik o ${cut.toString().replace('.', ',')} dB, żeby nie było przesteru. Głośność do publikacji ustawi Master.`)
       setMixedOnce(true); localStorage.setItem(mixKey(id) + '-done', '1')
     } catch (e) { toast(errText(e), true) } finally { setBusy(null) }
@@ -472,7 +478,9 @@ export default function Studio() {
       setMasterStep('Zapisuję')
       await masterUse(id) // limit tygodniowy w projekcie (usunięcie mastera nie zwalnia miejsca)
       reloadWeek()
-      await uploadAsset(toWav(r.buffer), 'master', id, { name: 'Master', lufs: r.lufs, true_peak: r.truePeak, target: loud, tone: r.tone, tone_gap: r.toneGap, duration: Math.round(r.buffer.duration) }, 'render')
+      setMasterStep('Zapisuję MP3')
+      const file = await toMp3(r.buffer).catch(() => toWav(r.buffer))
+      await uploadAsset(file, 'master', id, { name: 'Master', lufs: r.lufs, true_peak: r.truePeak, target: loud, tone: r.tone, tone_gap: r.toneGap, duration: Math.round(r.buffer.duration) }, 'render')
       toast(`Master gotowy: ${r.lufs} LUFS`)
       setMixedOnce(true); localStorage.setItem(mixKey(id) + '-done', '1')
     } catch (e) { toast(limitError(e) ?? errText(e), true) } finally { setBusy(null); setMasterStep('') }
@@ -481,7 +489,17 @@ export default function Studio() {
   // wybór bitu
   const [pickOpen, setPickOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
-  const [backupBusy, setBackupBusy] = useState(false)
+  const [backupBusy, setBackupBusy] = useState<'device' | 'share' | null>(null)
+  const [backupStep, setBackupStep] = useState('')
+  const backup = async (to: 'device' | 'share') => {
+    setBackupBusy(to)
+    try {
+      const { blob, name } = await exportProject(id, setBackupStep)
+      const mb = (blob.size / 1048576).toFixed(1).replace('.', ',')
+      if (to === 'device') toast(`Kopia zapisana (${mb} MB): ${await saveToDevice(blob, name)}`)
+      else await download(blob, name, toast)
+    } catch (e) { toast(errText(e), true) } finally { setBackupBusy(null); setBackupStep('') }
+  }
   const [clipAudio, setClipAudio] = useState<AudioBuffer | null>(null)
   const [clipOpen, setClipOpen] = useState(false)
   const file = useRef<HTMLInputElement>(null)
@@ -658,7 +676,7 @@ export default function Studio() {
           </label>
         </div>}
         <div className="spacer" />
-        <button className="btn block" disabled={!vocal || busy !== null} onClick={exportMix}>{busy === 'export' ? <Loader2 size={18} className="spin" /> : <Download size={18} />}Eksportuj miks (WAV)</button>
+        <button className="btn block" disabled={!vocal || busy !== null} onClick={exportMix}>{busy === 'export' ? <Loader2 size={18} className="spin" /> : <Download size={18} />}Eksportuj miks (MP3)</button>
       </section>
 
       {/* 4. MASTER */}
@@ -669,9 +687,9 @@ export default function Studio() {
           <button className={loud === 'stream' ? 'on' : ''} onClick={() => setLoud('stream')}>Streaming · -14 LUFS</button>
           <button className={loud === 'club' ? 'on' : ''} onClick={() => setLoud('club')}>Głośno · -11 LUFS</button>
         </div>
-        <div className="row small muted" style={{ marginBottom: 8 }}><span className="grow">Zrobione w tym tygodniu: {week?.used ?? 0}/{weekLimit}{resetDays ? ` · reset za ${resetDays} ${resetDays === 1 ? 'dzień' : 'dni'}` : ''}</span>
+        <div className="row small muted" style={{ marginBottom: 8 }}><span className="grow">Mastery w tym tygodniu (całe konto): {week?.used ?? 0}/{weekLimit}{resetDays ? ` · reset za ${resetDays} ${resetDays === 1 ? 'dzień' : 'dni'}` : ''}</span>
           {mastersFull && <BuySlot projectId={id} kind="masters" cost={notesApi.limits?.slotCost ?? 1} onDone={() => { notesApi.reloadLimits(); reloadWeek() }} />}</div>
-        {mastersFull && <p className="small muted" style={{ marginTop: 0 }}>Limit masterów w tym projekcie na ten tydzień jest wykorzystany. Usunięcie mastera nie zwalnia miejsca – dokup miejsce albo poczekaj na reset.</p>}
+        {mastersFull && <p className="small muted" style={{ marginTop: 0 }}>Tygodniowy limit masterów na koncie jest wykorzystany. Usunięcie mastera nie zwalnia miejsca – dokup 1 master za coin albo poczekaj na reset.</p>}
         <button className="btn primary block" disabled={!vocal || busy !== null || mastersFull} onClick={master}>{busy === 'master' ? <><Loader2 size={18} className="spin" />{masterStep || 'Robię master'}…</> : <><Wand2 size={18} />Zrób master</>}</button>
         <div className="row small muted" style={{ marginBottom: 10, alignItems: 'flex-start', gap: 8 }}><Smartphone size={16} style={{ flex: 'none', marginTop: 1 }} />
           <span className="grow">Nagrania i mastery są zapisane w tym telefonie. Usunięcie aplikacji je kasuje – ważny master zapisz w chmurze.
@@ -685,7 +703,7 @@ export default function Studio() {
             <div className="grow small" style={{ minWidth: 150 }}><div style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{m.meta.lufs != null ? `${String(m.meta.lufs).replace('.', ',')} LUFS · ${String(m.meta.true_peak).replace('.', ',')} dB` : 'Master'}</div>
               <div className="dim">{new Date(m.created_at).toLocaleString('pl-PL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div></div>
             <div className="row" style={{ gap: 4, marginLeft: 'auto' }}>
-            <button className="icon-btn" onClick={async () => { const u = await assetUrl(m); if (u) { const b = await (await fetch(u)).blob(); await download(b, `${project?.title || 'BRD'} - master.wav`, toast) } }} aria-label="Pobierz"><Download size={18} /></button>
+            <button className="icon-btn" onClick={async () => { const u = await assetUrl(m); if (u) { const b = await (await fetch(u)).blob(); await download(b, `${project?.title || 'BRD'} - master.${/mpeg|mp3/.test(String(m.meta.mime || b.type)) ? 'mp3' : 'wav'}`, toast) } }} aria-label="Pobierz"><Download size={18} /></button>
             <button className="icon-btn" onClick={async () => { const u = await assetUrl(m); if (!u) return; try { setClipAudio(await loadBuffer(u, false)); setClipOpen(true) } catch (e) { toast(errText(e), true) } }} aria-label="Klip MP4"><Film size={18} /></button>
             {m.meta.local && !m.meta.cloud_id
               ? <button className="icon-btn" disabled={copying !== null || cloudFull} onClick={() => void saveToCloud(m)} aria-label="Zapisz kopię w chmurze">{copying === m.id ? <Loader2 size={18} className="spin" /> : <CloudUpload size={18} />}</button>
@@ -730,11 +748,9 @@ export default function Studio() {
 
       <Sheet open={menuOpen} onClose={() => setMenuOpen(false)}>
         <button className="btn block" onClick={async () => { const t = prompt('Nazwa numeru', project?.title); if (t?.trim()) await updateProject(id, { title: t.trim().slice(0, 120) }); setMenuOpen(false) }}><Pencil size={18} />Zmień nazwę</button>
-        <button className="btn block" disabled={backupBusy} onClick={async () => {
-          setBackupBusy(true)
-          try { const { blob, name } = await exportProject(id); await download(blob, name, toast) } catch (e) { toast(errText(e), true) } finally { setBackupBusy(false) }
-        }}>{backupBusy ? <Loader2 size={18} className="spin" /> : <Download size={18} />}Zapisz kopię projektu</button>
-        <p className="small dim" style={{ margin: '6px 0 0' }}>Jeden plik z nagraniami, tekstami i ustawieniami. {Capacitor.getPlatform() === 'android' ? 'Wyślij go na Dysk Google, przez Quick Share albo w komunikatorze' : 'Zapisz go w Plikach, iCloud albo na Dysku Google'} – wczytasz go na liście projektów, także na innym telefonie.</p>
+        <button className="btn block" disabled={!!backupBusy} onClick={() => void backup('device')}>{backupBusy === 'device' ? <><Loader2 size={18} className="spin" />{backupStep || 'Przygotowuję'}…</> : <><Download size={18} />{Capacitor.getPlatform() === 'ios' ? 'Zapisz kopię w telefonie' : 'Zapisz kopię w Pobranych'}</>}</button>
+        <button className="btn block" disabled={!!backupBusy} onClick={() => void backup('share')}>{backupBusy === 'share' ? <><Loader2 size={18} className="spin" />{backupStep || 'Przygotowuję'}…</> : <><Share2 size={18} />{Capacitor.getPlatform() === 'ios' ? 'Kopia do iCloud lub Dysku' : 'Wyślij kopię (Dysk Google, Quick Share)'}</>}</button>
+        <p className="small dim" style={{ margin: '6px 0 0' }}>Jeden plik z nagraniami (MP3), tekstami i ustawieniami. Wczytasz go na liście projektów, także na innym telefonie.</p>
         <div className="spacer" />
         <button className="btn block danger" onClick={async () => {
           const st = await getTrialStatus().catch(() => null)

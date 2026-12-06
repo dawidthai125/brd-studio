@@ -15,6 +15,21 @@ const toBase64 = (b: Blob) => new Promise<string>((res, rej) => {
   r.readAsDataURL(b)
 })
 
+// Zapis w pamięci telefonu: Android – Pobrane/BRD Studio (gdy system nie pozwoli: Dokumenty/BRD Studio),
+// iOS – Pliki → Na moim iPhonie → BRD Studio. Zwraca opis miejsca dla użytkownika.
+export async function saveToDevice(blob: Blob, name: string): Promise<string> {
+  const safe = name.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'BRD'
+  if (!Capacitor.isNativePlatform()) { await saveFile(blob, safe); return 'Pobrane' }
+  const { Filesystem, Directory } = await import('@capacitor/filesystem')
+  const write = async (path: string, directory: (typeof Directory)[keyof typeof Directory]) => {
+    await Filesystem.writeFile({ path, directory, recursive: true, data: await toBase64(blob.slice(0, CHUNK)) })
+    for (let o = CHUNK; o < blob.size; o += CHUNK) await Filesystem.appendFile({ path, directory, data: await toBase64(blob.slice(o, o + CHUNK)) })
+  }
+  if (Capacitor.getPlatform() === 'ios') { await write(safe, Directory.Documents); return 'Pliki → Na moim iPhonie → BRD Studio' }
+  try { await write(`../Download/BRD Studio/${safe}`, Directory.Documents); return 'Pobrane → BRD Studio' }
+  catch { await write(`BRD Studio/${safe}`, Directory.Documents); return 'Dokumenty → BRD Studio' }
+}
+
 export async function saveFile(blob: Blob, name: string): Promise<SaveResult> {
   const safe = name.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'BRD.wav'
   if (!Capacitor.isNativePlatform()) {
