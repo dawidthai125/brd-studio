@@ -64,3 +64,20 @@ export async function nativeSignIn(supabase: SupabaseClient, provider: 'apple' |
   // Apple podaje imię tylko przy pierwszym logowaniu – zapisujemy je w profilu konta.
   if (fullName) await supabase.auth.updateUser({ data: { full_name: fullName } }).catch(() => undefined)
 }
+
+// Usuwanie konta (Apple 5.1.1(v)): świeży kod autoryzacji z Apple, żeby serwer mógł unieważnić logowanie przez Apple
+// (wymiana kodu na token i /auth/revoke). W trybie domyślnym wtyczki kod przychodzi w accessToken.token.
+export async function appleAuthCode(): Promise<string> {
+  if (!APPLE_AVAILABLE) throw new Error('Logowanie przez Apple działa na iPhonie i iPadzie.')
+  await init()
+  try {
+    const r = await SocialLogin.login({ provider: 'apple', options: { scopes: [] } })
+    const res = r.result as { accessToken?: { token?: string } | null; authorizationCode?: string }
+    const code = res.authorizationCode ?? res.accessToken?.token
+    if (!code) throw new Error('Apple nie zwrócił kodu potwierdzenia. Spróbuj ponownie.')
+    return code
+  } catch (e) {
+    if (cancelled(e)) throw new LoginCancelled()
+    throw e
+  }
+}
