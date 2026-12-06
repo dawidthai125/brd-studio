@@ -56,7 +56,7 @@ export default function Account() {
       <div className="card" style={{ background: 'var(--grad)', border: 0, color: '#fff' }}>
         <div className="small" style={{ fontWeight: 700, opacity: 0.85 }}>BRD Coins</div>
         <div style={{ fontSize: 48, fontWeight: 850, letterSpacing: '-0.03em', lineHeight: 1.1 }}>{bal ?? '–'}</div>
-        <div className="small" style={{ opacity: 0.9 }}>1 moneta = +1 arkusz tekstu albo +1 master w wybranym projekcie{BEAT_GEN ? ' albo 1 wygenerowany bit' : ''} · +5 co miesiąc w abonamencie</div>
+        <div className="small" style={{ opacity: 0.9 }}>1 moneta = +1 arkusz tekstu w wybranym projekcie albo +1 master na stałe dla konta{BEAT_GEN ? ' albo 1 wygenerowany bit' : ''} · +5 co miesiąc w abonamencie</div>
       </div>
 
       <div className="section-title">Dokup monety</div>

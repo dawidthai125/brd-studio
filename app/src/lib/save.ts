@@ -1,4 +1,7 @@
-import { Capacitor } from '@capacitor/core'
+import { Capacitor, registerPlugin } from '@capacitor/core'
+
+// Własna wtyczka Androida (DownloadsPlugin.java): zapis do Pobranych/BRD Studio przez MediaStore.
+const Downloads = registerPlugin<{ save(o: { path: string; name: string; mime: string }): Promise<{ uri: string }> }>('Downloads')
 
 // Zapis pliku z aplikacji (eksport miksu, pobranie mastera).
 // W przeglądarce: zwykłe pobieranie. W aplikacji (Android/iOS) WebView ignoruje <a download> z adresem blob:,
@@ -26,8 +29,16 @@ export async function saveToDevice(blob: Blob, name: string): Promise<string> {
     for (let o = CHUNK; o < blob.size; o += CHUNK) await Filesystem.appendFile({ path, directory, data: await toBase64(blob.slice(o, o + CHUNK)) })
   }
   if (Capacitor.getPlatform() === 'ios') { await write(safe, Directory.Documents); return 'Pliki → Na moim iPhonie → BRD Studio' }
-  try { await write(`../Download/BRD Studio/${safe}`, Directory.Documents); return 'Pobrane → BRD Studio' }
-  catch { await write(`BRD Studio/${safe}`, Directory.Documents); return 'Dokumenty → BRD Studio' }
+  // Android 10+: przez MediaStore do Pobranych (bez uprawnień do plików); plik najpierw w pamięci podręcznej.
+  try {
+    const tmp = `pobrane/${safe}`
+    await write(tmp, Directory.Cache)
+    const { uri } = await Filesystem.getUri({ path: tmp, directory: Directory.Cache })
+    await Downloads.save({ path: uri, name: safe, mime: blob.type || 'application/octet-stream' })
+    return 'Pobrane → BRD Studio'
+  } catch {
+    await write(`BRD Studio/${safe}`, Directory.Documents); return 'Dokumenty → BRD Studio'
+  }
 }
 
 export async function saveFile(blob: Blob, name: string): Promise<SaveResult> {
