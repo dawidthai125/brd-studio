@@ -27,7 +27,8 @@ export default function Projects() {
     setImporting('Wczytuję')
     try {
       const r = await importProject(f, setImporting)
-      toast(r.skipped.length ? `Projekt wczytany. Pominięto: ${r.skipped.join(', ')}.` : 'Projekt wczytany z kopii', r.skipped.length > 0)
+      const moved = r.moved.length ? ` Limit arkuszy: ${r.moved.join(', ')}.` : ''
+      toast(r.skipped.length ? `Projekt wczytany. Pominięto: ${r.skipped.join(', ')}.${moved}` : `Projekt wczytany z kopii.${moved}`, r.skipped.length > 0)
       nav(`/p/${r.projectId}`)
     } catch (e) { toast(errText(e), true) } finally { setImporting(null) }
   }

@@ -3,7 +3,7 @@
 import { zip, unzip, strToU8, strFromU8 } from 'fflate'
 import {
   getProject, createProject, updateProject, listAssets, assetUrl, uploadAsset, listNotes, createNote, saveNote,
-  listTracks, createTrack, updateTrack, listCatalog, isCatalog, type Asset, type Track, type TrackRole,
+  listTracks, createTrack, updateTrack, listCatalog, isCatalog, NOTE_CHARS, type Asset, type Track, type TrackRole,
 } from './api'
 
 const FORMAT = 'brdproj'
@@ -58,7 +58,7 @@ export async function exportProject(id: string, onStep?: (t: string) => void): P
   return { blob: new Blob([data as BlobPart], { type: 'application/zip' }), name: `${p.title || 'BRD'} - kopia.brdproj` }
 }
 
-export interface ImportResult { projectId: string; skipped: string[] }
+export interface ImportResult { projectId: string; skipped: string[]; moved: string[] }
 export async function importProject(file: Blob, onStep?: (t: string) => void): Promise<ImportResult> {
   onStep?.('Rozpakowuję')
   let files: Record<string, Uint8Array>
@@ -68,6 +68,7 @@ export async function importProject(file: Blob, onStep?: (t: string) => void): P
   const m = JSON.parse(strFromU8(raw)) as Manifest
   if (m.format !== FORMAT || m.version > VERSION) throw new Error('Ta kopia pochodzi z nowszej wersji aplikacji – zaktualizuj BRD Studio.')
   const skipped: string[] = []
+  const moved: string[] = []
   const p = await createProject(m.project.title || 'Projekt z kopii')
   // bit: z katalogu (jeśli dalej jest) albo własny z kopii
   const ownAsset = m.assets.find((a) => a.id === m.project.own_beat)
@@ -81,9 +82,20 @@ export async function importProject(file: Blob, onStep?: (t: string) => void): P
     const beat = same ?? await uploadAsset(new Blob([files[ownAsset.file] as BlobPart], { type: ownAsset.mime }), 'beat', null, ownAsset.meta)
     await updateProject(p.id, { beat_asset_id: beat.id, bpm: m.project.bpm, musical_key: m.project.musical_key })
   } else if (m.project.catalog_beat_id) skipped.push('bit z katalogu (już niedostępny)')
-  // teksty (limit arkuszy w projekcie dalej obowiązuje)
+  // teksty (limit arkuszy w projekcie dalej obowiązuje; dokupione miejsca z oryginału nie przechodzą).
+  // Arkusz ponad limit nie przepada: jego tekst trafia na koniec ostatniego wczytanego arkusza, jeśli się zmieści.
+  let last: { id: string; title: string; body: string } | null = null
   for (const n of m.notes) {
-    try { const x = await createNote(p.id, n.title); if (n.body) await saveNote(x.id, { body: n.body }) } catch { skipped.push(`arkusz „${n.title}”`) }
+    try {
+      const x = await createNote(p.id, n.title); if (n.body) await saveNote(x.id, { body: n.body })
+      last = { id: x.id, title: n.title, body: n.body ?? '' }
+    } catch {
+      const add = `${last?.body ? '\n\n' : ''}— ${n.title} —\n${n.body ?? ''}`
+      if (last && last.body.length + add.length <= NOTE_CHARS) {
+        try { await saveNote(last.id, { body: last.body + add }); last.body += add; moved.push(`„${n.title}” dopisany na końcu „${last.title}”`); continue } catch { /* niżej: pominięty */ }
+      }
+      skipped.push(`arkusz „${n.title}” (limit arkuszy w projekcie)`)
+    }
   }
   // ścieżki (limit ścieżek dalej obowiązuje) – nowe id
   const trackMap = new Map<string, string>()
@@ -107,5 +119,5 @@ export async function importProject(file: Blob, onStep?: (t: string) => void): P
     const key = k.replace('{id}', p.id)
     localStorage.setItem(key, k.startsWith('brd-main-take-') ? idMap.get(v) ?? v : v)
   }
-  return { projectId: p.id, skipped }
+  return { projectId: p.id, skipped, moved }
 }
