@@ -46,7 +46,13 @@ export default function Studio() {
   const [trackEdits, setTrackEdits] = useState<Record<string, Partial<Track>>>({})
   const tracks = useMemo(() => (tracksData ?? []).map((t) => ({ ...t, ...trackEdits[t.id] })), [tracksData, trackEdits])
   const [curTrack, setCurTrack] = useState<string>(MAIN_TRACK)
-  useEffect(() => { if (curTrack !== MAIN_TRACK && tracksData && !tracksData.some((t) => t.id === curTrack)) setCurTrack(MAIN_TRACK) }, [tracksData, curTrack])
+  // Świeżo dodana ścieżka nie jest jeszcze na liście (reloadTracks trwa) – nie cofaj wtedy wyboru na główny wokal.
+  const newTrack = useRef<string | null>(null)
+  useEffect(() => {
+    if (curTrack === MAIN_TRACK || !tracksData) return
+    if (tracksData.some((t) => t.id === curTrack)) { if (newTrack.current === curTrack) newTrack.current = null; return }
+    if (newTrack.current !== curTrack) setCurTrack(MAIN_TRACK)
+  }, [tracksData, curTrack])
   const takesOf = (tid: string) => allTakes.filter((t) => String(t.meta.track ?? MAIN_TRACK) === tid)
   const takes = useMemo(() => allTakes.filter((t) => String(t.meta.track ?? MAIN_TRACK) === MAIN_TRACK), [allTakes])
   const masters = useMemo(() => assets?.filter((a) => a.kind === 'master') ?? [], [assets])
@@ -216,7 +222,12 @@ export default function Studio() {
 
   // Styl „Auto”: z głosu (śpiew czy rap) i tempa bitu dobiera pogłos, delay, dubel i harmonie – raz na podejście.
   const [autoInfo, setAutoInfo] = useState<string | null>(null)
+  // Powrót na „Auto” z ręcznego stylu ma znów ustawić suwaki Auto (inaczej napis „Auto: Trap” przy wartościach innego stylu).
+  const prevStyle = useRef(mix.style)
+  const forceAuto = useRef(false)
   useEffect(() => {
+    if (mix.style === 'auto' && prevStyle.current !== 'auto') forceAuto.current = true
+    prevStyle.current = mix.style
     if (mix.style !== 'auto' || !vocBuf || !mainTake) { setAutoInfo(null); return }
     let live = true
     void sungRatio(vocBuf).then((sung) => {
@@ -224,7 +235,8 @@ export default function Studio() {
       const st = autoStyle(sung, bpm)
       setAutoInfo(`Auto: ${STYLE_NAMES[st]} – ${sung >= 0.45 ? 'wykryłem śpiew' : 'wykryłem rap'}${bpm ? `, ${Math.round(bpm)} BPM` : ''}.`)
       const k = mixKey(id) + '-style-' + mainTake.id
-      if (localStorage.getItem(k)) return
+      if (localStorage.getItem(k) && !forceAuto.current) return
+      forceAuto.current = false
       localStorage.setItem(k, '1')
       setMix((m) => (m.style === 'auto' ? { ...m, ...STYLES[st] } : m))
     }).catch(() => {})
@@ -480,7 +492,7 @@ export default function Studio() {
 
   // ścieżki: dodanie, zmiany (głośność, panorama, wyciszenie – zapis z opóźnieniem), usunięcie
   const addTrack = async (role: TrackRole) => {
-    try { const t = await createTrack(id, role); reloadTracks(); setCurTrack(t.id); toast(`Dodano ścieżkę „${t.name}” – nagrywasz na nią`) }
+    try { const t = await createTrack(id, role); newTrack.current = t.id; reloadTracks(); setCurTrack(t.id); toast(`Dodano ścieżkę „${t.name}” – nagrywasz na nią`) }
     catch (e) { toast(limitError(e) ?? errText(e), true) }
   }
   const trackTimers = useRef<Record<string, number>>({})
