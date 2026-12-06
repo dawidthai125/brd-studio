@@ -34,7 +34,9 @@ export async function saveToDevice(blob: Blob, name: string): Promise<string> {
     const tmp = `pobrane/${safe}`
     await write(tmp, Directory.Cache)
     const { uri } = await Filesystem.getUri({ path: tmp, directory: Directory.Cache })
-    await Downloads.save({ path: uri, name: safe, mime: blob.type || 'application/octet-stream' })
+    // MediaStore dopisuje końcówkę typu (np. „.brdproj.zip” dla application/zip) – dla .brdproj podajemy typ ogólny, nazwa zostaje.
+    const mime = /\.brdproj$/i.test(safe) ? 'application/octet-stream' : blob.type || 'application/octet-stream'
+    await Downloads.save({ path: uri, name: safe, mime })
     return 'Pobrane → BRD Studio'
   } catch {
     await write(`BRD Studio/${safe}`, Directory.Documents); return 'Dokumenty → BRD Studio'
