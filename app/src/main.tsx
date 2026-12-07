@@ -2,7 +2,9 @@ import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import './styles.css'
-import { changed, currentUser, getSubscription, onAuth, onChange, OfflineError, BEAT_GEN, type Subscription } from './lib/api'
+import { changed, currentUser, getSubscription, onAuth, onChange, OfflineError, BEAT_GEN, updateRequired, type Subscription } from './lib/api'
+import { Capacitor } from '@capacitor/core'
+import { App as CapApp } from '@capacitor/app'
 import { initStore } from './lib/store'
 import { TabBar, ToastProvider, LogoIcon } from './components/ui'
 import { BackButton } from './components/BackButton'
@@ -16,7 +18,14 @@ import Studio from './screens/Studio'
 import Account from './screens/Account'
 import Legal from './screens/Legal'
 
-type Gate = { state: 'loading' } | { state: 'out' } | { state: 'offline' } | { state: 'in'; sub: Subscription }
+type Gate = { state: 'loading' } | { state: 'out' } | { state: 'offline' } | { state: 'update' } | { state: 'in'; sub: Subscription }
+
+const PLATFORM = Capacitor.getPlatform()
+const STORE_URL = PLATFORM === 'ios' ? 'https://apps.apple.com/app/id6843141099' : 'https://play.google.com/store/apps/details?id=pl.brdstudio.app'
+async function mustUpdate(): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) return false
+  try { return await updateRequired(PLATFORM, Number((await CapApp.getInfo()).build) || 0) } catch { return false }
+}
 
 function App() {
   const [gate, setGate] = useState<Gate>({ state: 'loading' })
@@ -24,6 +33,7 @@ function App() {
   useEffect(() => {
     const check = async () => {
       try {
+        if (await mustUpdate()) return setGate({ state: 'update' })
         const u = await currentUser()
         if (!u) return setGate({ state: 'out' })
         initStore(changed)
@@ -50,6 +60,14 @@ function App() {
       <h2 style={{ margin: '24px 0 8px' }}>Brak internetu</h2>
       <p className="muted" style={{ margin: '0 0 20px' }}>Połącz się z siecią – BRD Studio wróci samo.</p>
       <button className="btn" onClick={() => changed()}>Spróbuj ponownie</button>
+    </div></div>
+  )
+  if (gate.state === 'update') return (
+    <div className="app"><div className="hero" style={{ justifyContent: 'center', textAlign: 'center', alignItems: 'center' }}>
+      <LogoIcon size={72} />
+      <h2 style={{ margin: '24px 0 8px' }}>Zaktualizuj BRD Studio</h2>
+      <p className="muted" style={{ margin: '0 0 20px' }}>Ta wersja nie jest już obsługiwana. Pobierz najnowszą ze sklepu – Twoje projekty zostaną w telefonie.</p>
+      <a className="btn" href={STORE_URL} target="_blank" rel="noreferrer">Otwórz sklep</a>
     </div></div>
   )
   if (gate.state === 'out') return <div className="app"><Login /></div>
