@@ -1,5 +1,5 @@
 // Jedno API dla ekranów. Na żywo: Supabase (RLS). Demo: localStorage + pliki w pamięci.
-import { supabase, DEMO } from './supabase'
+import { supabase, DEMO, fromThisServer } from './supabase'
 export { BEAT_GEN } from './supabase'
 import { synthDemoBeat } from './audio'
 import { purchase, restore, IOS, SUB_ID } from './store'
@@ -39,14 +39,30 @@ export function changed() { listeners.forEach((f) => f()) }
 // ---------- konto ----------
 export async function currentUser(): Promise<{ id: string; email: string | null } | null> {
   if (DEMO) { const u = load().user; return u ? { id: 'demo', email: u } : null }
-  const { data: s } = await supabase!.auth.getSession()
+  let { data: s } = await supabase!.auth.getSession()
   if (!s.session) return null
+  if (!fromThisServer(tokenIssuer(s.session.access_token))) {
+    // Sesja z poprzedniego serwera: nowy serwer wyda token na podstawie refresh tokenu.
+    const r = await supabase!.auth.refreshSession()
+    if (r.error && isOffline(r.error)) return { id: s.session.user.id, email: s.session.user.email ?? null }
+    if (!r.data.session) { await supabase!.auth.signOut({ scope: 'local' }); return null }
+    s = { session: r.data.session }
+  }
   const { data, error } = await supabase!.auth.getUser()
   if (data.user) return { id: data.user.id, email: data.user.email ?? null }
   // Bez internetu getUser() nie dojdzie do serwera – nie wylogowuj, zostań przy zapisanej sesji
   // (serwer i tak sprawdza token przy każdym zapytaniu).
   if (error && isOffline(error)) return { id: s.session.user.id, email: s.session.user.email ?? null }
   return null
+}
+function tokenIssuer(jwt: string): string | null {
+  try { return JSON.parse(atob(jwt.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).iss ?? null } catch { return null }
+}
+// Najniższa wspierana wersja (numer budowy) z tabeli app_versions – starsza wersja pokazuje ekran „Zaktualizuj”.
+export async function updateRequired(platform: string, build: number): Promise<boolean> {
+  if (DEMO || !build) return false
+  const { data, error } = await supabase!.from('app_versions').select('min_build').eq('platform', platform).maybeSingle()
+  return !error && !!data && build < (data.min_build as number)
 }
 export const isOffline = (e: unknown) => {
   const x = (e ?? {}) as { name?: string; message?: string }
