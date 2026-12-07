@@ -42,7 +42,7 @@ workflows:
       - name: Numer buildu i wersja
         script: |
           set -e
-          perl -i -pe 's/CURRENT_PROJECT_VERSION = \d+;/CURRENT_PROJECT_VERSION = '"$BUILD_NUMBER"';/g; s/MARKETING_VERSION = [^;]+;/MARKETING_VERSION = 1.0.0;/g' "$XCODE_PROJECT/project.pbxproj"
+          perl -i -pe 's/CURRENT_PROJECT_VERSION = \d+;/CURRENT_PROJECT_VERSION = '"$BUILD_NUMBER"';/g; s/MARKETING_VERSION = [^;]+;/MARKETING_VERSION = '"${BRD_VERSION_NAME:-1.0.1}"';/g' "$XCODE_PROJECT/project.pbxproj"
       - name: Profil na projekcie
         script: xcode-project use-profiles
       - name: Budowa IPA
