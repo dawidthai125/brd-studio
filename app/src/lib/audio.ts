@@ -46,6 +46,16 @@ export function playbackCtx(): AudioContext {
   return audioCtx()
 }
 
+// Odtwarzacze <audio> (podgląd bitu w katalogu, master): gra tylko jeden naraz, a każdy odsłuch w Web Audio
+// i każde nagranie najpierw go zatrzymuje – inaczej stary master/bit grał pod nowe nagranie.
+let htmlNow: { audio: HTMLAudioElement; stop: () => void } | null = null
+export function claimHtmlAudio(audio: HTMLAudioElement, stop: () => void) {
+  if (htmlNow && htmlNow.audio !== audio) htmlNow.stop()
+  htmlNow = { audio, stop }
+}
+export function releaseHtmlAudio(audio: HTMLAudioElement) { if (htmlNow?.audio === audio) htmlNow = null }
+export function stopHtmlAudio() { const n = htmlNow; htmlNow = null; n?.stop() }
+
 const cache = new Map<string, Promise<AudioBuffer>>()
 // cache = false dla nagrań (dużo i duże) – w pamięci zostaje tylko to, co jest w użyciu.
 export function loadBuffer(src: string | Blob, keep = true): Promise<AudioBuffer> {
@@ -259,7 +269,7 @@ export class Player {
   onEnd?: () => void
 
   play(beat: AudioBuffer | null, vocal: AudioBuffer | null, mix: MixSettings, from = 0, extras: MixExtra[] = []) {
-    this.stop()
+    this.stop(); stopHtmlAudio()
     const c = playbackCtx()
     const t = c.currentTime + 0.05
     // Ogranicznik na wyjściu odsłuchu: głośny wokal + bit nie przesterują głośnika (eksport ma osobne ściszenie, fitPeak).
@@ -280,7 +290,7 @@ export class Player {
   // Pętla fragmentu: gotowy fragment miksu gra w kółko; position() liczy czas bitu od `from`.
   private loopLen = 0
   playLoop(buf: AudioBuffer, from: number) {
-    this.stop()
+    this.stop(); stopHtmlAudio()
     const c = playbackCtx(), t = c.currentTime + 0.05
     const s = c.createBufferSource(); s.buffer = buf; s.loop = true
     s.connect(c.destination); s.start(t)
@@ -292,7 +302,7 @@ export class Player {
     return this.offset + (this.loopLen ? el % this.loopLen : el)
   }
   stop() {
-    this.nodes.forEach((n) => { n.onended = null; try { n.stop() } catch { /* już zatrzymany */ } })
+    this.nodes.forEach((n) => { n.onended = null; try { n.stop() } catch { /* już zatrzymany */ } try { n.disconnect() } catch { /* już odłączony */ } })
     this.nodes = []; this.playing = false
   }
 }
@@ -399,6 +409,8 @@ export class Recorder {
   // from: od której sekundy bitu nagrywać (dogrywka); cue: wokal słyszany przed miejscem dogrywki (do sekundy `until`).
   start(beat: AudioBuffer | null, beatGain: number, from = 0, cue?: { buf: AudioBuffer; offset: number; until: number; gain: number }) {
     if (!this.cap.stream) throw new Error('Mikrofon nie jest otwarty')
+    // Drugi start tego samego nagrywania (podwójne odliczanie) nie może puścić drugiego bitu.
+    this.stopSources(); stopHtmlAudio()
     const c = audioCtx()
     const t0 = c.currentTime + 0.15
     this.t0Frame = Math.round(t0 * c.sampleRate)
@@ -426,9 +438,14 @@ export class Recorder {
   }
   private cueNode: AudioBufferSourceNode | null = null
 
+  // Bit i podkład wokalu nagrywania: zatrzymane i odłączone (także przy wyjściu z ekranu w trakcie nagrywania).
+  private stopSources() {
+    for (const n of [this.beatNode, this.cueNode]) { if (!n) continue; try { n.stop() } catch { /* koniec */ } try { n.disconnect() } catch { /* odłączony */ } }
+    this.beatNode = null; this.cueNode = null
+  }
+
   async stop(): Promise<Blob> {
-    try { this.beatNode?.stop() } catch { /* koniec bitu */ }
-    try { this.cueNode?.stop() } catch { /* już zatrzymany */ }
+    this.stopSources()
     let pcm = await this.cap.stop(this.t0Frame)
     const c = audioCtx()
     this.bleedDb = 0
@@ -443,7 +460,7 @@ export class Recorder {
     return toWav(buf)
   }
 
-  close() { this.cap.close() }
+  close() { this.stopSources(); this.cap.close() }
 }
 
 // Kalibracja: kliknięcia z głośnika → mikrofon. Mierzy pełne opóźnienie (wyjście + wejście).
