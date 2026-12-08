@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Upload, Play, Pause, Trash2, Sparkles, Music2 } from 'lucide-react'
 import { listAssets, uploadAsset, deleteAsset, assetUrl, BEAT_GEN, type Asset } from '../lib/api'
-import { loadBuffer, fmtTime } from '../lib/audio'
+import { loadBuffer, fmtTime, claimHtmlAudio, releaseHtmlAudio } from '../lib/audio'
 import { DemoBanner, TopBar, useData, useToast, errText, ask } from '../components/ui'
 
 export function beatName(a: Asset) { return (a.meta.name as string) || (a.source === 'upload' ? 'Wgrany bit' : 'Bit') }
@@ -49,22 +49,20 @@ export async function pickAndUploadBeat(file: File, projectId: string | null) {
   return uploadAsset(blob, 'beat', null, { name, duration: Math.round(duration), size: file.size })
 }
 
-// Podgląd bitu: tylko jeden naraz, zatrzymywany po wyjściu z ekranu (np. po „Nagraj” w katalogu).
-let nowPlaying: { audio: HTMLAudioElement; stop: () => void } | null = null
+// Podgląd bitu: tylko jeden naraz (wspólnie z masterami, claimHtmlAudio), zatrzymywany po wyjściu z ekranu.
 
 export function BeatRow({ a, onPick, onDelete, pickLabel }: { a: Asset; onPick?: () => void; onDelete?: () => void; pickLabel?: string }) {
   const [audio] = useState(() => new Audio())
   const [playing, setPlaying] = useState(false)
-  useEffect(() => () => { audio.pause(); if (nowPlaying?.audio === audio) nowPlaying = null }, [audio])
+  useEffect(() => () => { audio.pause(); releaseHtmlAudio(audio) }, [audio])
   const toggle = async (e: React.MouseEvent) => {
     e.stopPropagation()
-    if (playing) { audio.pause(); setPlaying(false); if (nowPlaying?.audio === audio) nowPlaying = null; return }
-    nowPlaying?.stop()
+    if (playing) { audio.pause(); setPlaying(false); releaseHtmlAudio(audio); return }
+    claimHtmlAudio(audio, () => { audio.pause(); setPlaying(false) })
     if (!audio.src) { const u = await assetUrl(a); if (!u) return; audio.src = u }
     audio.onended = () => setPlaying(false)
-    try { await audio.play() } catch { setPlaying(false); return }
+    try { await audio.play() } catch { setPlaying(false); releaseHtmlAudio(audio); return }
     setPlaying(true)
-    nowPlaying = { audio, stop: () => { audio.pause(); setPlaying(false) } }
   }
   return (
     <div className="list-item" onClick={pickLabel ? undefined : onPick} style={{ cursor: onPick && !pickLabel ? 'pointer' : undefined }}>

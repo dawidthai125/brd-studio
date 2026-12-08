@@ -5,7 +5,7 @@ import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Downloa
 import { getProject, updateProject, deleteProject, listAssets, listCatalog, setProjectBeat, uploadAsset, deleteAsset, assetUrl, limitError, cloudCopy, getCloudLimits, BEAT_GEN, type Asset,
   listTracks, createTrack, updateTrack, deleteTrack, updateAssetMeta, getTrialStatus, trialClaim, getMasterWeek, masterUse, MAIN_TRACK, type Track, type TrackRole } from '../lib/api'
 import { useNotes, LyricsCard, Prompter, BuySlot, countdownSecs, setCountdownSecs, openLyricsOnRec, setOpenLyricsOnRec } from '../components/Lyrics'
-import { Player, Recorder, removeBleedOn, setRemoveBleed, calibrateLatency, calibratedLatency, clearCalibration, loadBuffer, vocalAfterChain, DUCK_DB, peaks, renderMix, toWav, fmtTime, defaultMix, bakeVocal, type MixSettings, type MixExtra } from '../lib/audio'
+import { Player, Recorder, claimHtmlAudio, releaseHtmlAudio, stopHtmlAudio, removeBleedOn, setRemoveBleed, calibrateLatency, calibratedLatency, clearCalibration, loadBuffer, vocalAfterChain, DUCK_DB, peaks, renderMix, toWav, fmtTime, defaultMix, bakeVocal, type MixSettings, type MixExtra } from '../lib/audio'
 import { compose, estimateBpm, sungRatio, autoStyle, harmonize, STYLES, STYLE_NAMES, type Piece } from '../lib/tracks'
 import { TrackChips, TrackMixer, FragmentPanel, StylePanel, type Fragment } from '../components/Tracks'
 import { master as runMaster } from '../lib/master'
@@ -249,6 +249,9 @@ export default function Studio() {
 
   // odtwarzanie
   const player = useRef(new Player())
+  const starting = useRef(false) // trwa otwieranie mikrofonu (stan nagrywania jeszcze 'idle')
+  const mounted = useRef(true)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const [playing, setPlaying] = useState<'beat' | 'mix' | null>(null)
   const [pos, setPos] = useState(0)
   useEffect(() => {
@@ -260,6 +263,7 @@ export default function Studio() {
   }, [])
   const [looping, setLooping] = useState(false)
   const toggle = (what: 'beat' | 'mix') => {
+    if (recState !== 'idle' || starting.current) return // w trakcie nagrywania bit już gra – drugi odsłuch nałożyłby się na niego
     if (playing) { player.current.stop(); setPlaying(null); setLooping(false); if (playing === what) return }
     player.current.play(beatBuf, what === 'mix' ? vocal : null, vocalMix, 0, what === 'mix' ? extras : []); setPlaying(what)
   }
@@ -269,6 +273,7 @@ export default function Studio() {
   const beatDur = beatBuf?.duration ?? 0
   useEffect(() => { if (beatDur && frag.to > beatDur) setFrag((f) => ({ ...f, from: Math.min(f.from, Math.max(0, beatDur - 1)), to: beatDur })) }, [beatDur]) // eslint-disable-line react-hooks/exhaustive-deps
   const toggleLoop = async () => {
+    if (recState !== 'idle' || starting.current) return
     if (looping) { player.current.stop(); setPlaying(null); setLooping(false); return }
     player.current.stop()
     try {
@@ -295,7 +300,7 @@ export default function Studio() {
     countTimer.current = null; setCount(0)
     rec.current?.close(); rec.current = null; setRecState('idle')
   }
-  useEffect(() => () => { if (countTimer.current) clearInterval(countTimer.current) }, [])
+  useEffect(() => () => { if (countTimer.current) clearInterval(countTimer.current); countTimer.current = null }, [])
   const [bleedOn, setBleedOn] = useState(removeBleedOn)
   const PREROLL = 2
   const recFrom = useRef(0)
@@ -312,17 +317,24 @@ export default function Studio() {
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
   }, [recState])
-  useEffect(() => () => rec.current?.close(), [])
+  useEffect(() => () => { rec.current?.close(); rec.current = null; stopHtmlAudio() }, [])
 
   const startRec = async (skipCalHint = false) => {
     // Pierwsze nagranie bez kalibracji: zaproponuj pomiar (bez niej wokal bywa kilkadziesiąt ms za bitem).
     if (!skipCalHint && !cal && !localStorage.getItem(CAL_HINT)) { localStorage.setItem(CAL_HINT, '1'); setCalFirst(true); setCalOpen(true); return }
-    if (recState !== 'idle') return
-    player.current.stop(); setPlaying(null)
+    // Podwójne stuknięcie w czasie otwierania mikrofonu dawało dwa nagrywania naraz, czyli dwa bity jednocześnie.
+    if (recState !== 'idle' || starting.current || rec.current) return
+    starting.current = true
+    player.current.stop(); setPlaying(null); setLooping(false); stopHtmlAudio()
     if (lyricsOnRec) setPrompterOpen(true)
     // mikrofon otwierany przed odliczaniem – pytanie o zgodę nie przerywa odliczania
-    try { rec.current = new Recorder(); await rec.current.open() }
-    catch { toast('Brak dostępu do mikrofonu. Zezwól w ustawieniach telefonu.', true); rec.current?.close(); rec.current = null; return }
+    const r = new Recorder()
+    try { await r.open() }
+    catch { starting.current = false; toast('Brak dostępu do mikrofonu. Zezwól w ustawieniach telefonu.', true); r.close(); return }
+    starting.current = false
+    // wyjście ze Studia w trakcie otwierania mikrofonu: nic nie może zacząć grać w tle
+    if (!mounted.current) { r.close(); return }
+    rec.current = r
     // dogrywka: start 2 s przed fragmentem; przy dodatkowej ścieżce słychać główny wokal (najlepiej w słuchawkach)
     const punch = frag.punch ? { from: frag.from, to: frag.to } : null
     const from = punch ? Math.max(0, punch.from - PREROLL) : 0
@@ -330,19 +342,24 @@ export default function Studio() {
       ? { buf: vocal, offset: mix.vocalOffset, until: curTrack !== MAIN_TRACK ? 1e9 : punch!.from, gain: Math.min(1, mix.vocalGain * 0.8) } : undefined
     recFrom.current = from; recPunch.current = punch; recTrack.current = curTrack
     const begin = () => {
-      try { rec.current!.start(beatBuf, mix.beatGain, from, cue); setRecState('on') }
+      if (!mounted.current || rec.current !== r) return
+      try { r.start(beatBuf, mix.beatGain, from, cue); setRecState('on') }
       catch { toast('Nie udało się zacząć nagrywania.', true); rec.current?.close(); rec.current = null; setRecState('idle') }
     }
     const n = countdownSecs()
     if (n <= 0) { begin(); return }
     let left = n
     setRecState('count'); setCount(left)
-    countTimer.current = window.setInterval(() => {
+    // Odliczanie wyłącza zawsze SWÓJ licznik (wcześniej mógł zostać osierocony i co sekundę puszczać kolejny bit).
+    if (countTimer.current) clearInterval(countTimer.current)
+    const timer = window.setInterval(() => {
       left -= 1
       if (left > 0) { setCount(left); return }
-      if (countTimer.current) clearInterval(countTimer.current)
-      countTimer.current = null; setCount(0); begin()
+      clearInterval(timer)
+      if (countTimer.current === timer) countTimer.current = null
+      setCount(0); begin()
     }, 1000)
+    countTimer.current = timer
   }
   // dogrywka kończy się sama pół sekundy po końcu fragmentu; każde nagranie najpóźniej razem z końcem bitu
   useEffect(() => {
@@ -401,7 +418,7 @@ export default function Studio() {
     try {
       const blob = await rec.current.stop()
       const latency = rec.current.latency, bleed = rec.current.bleedDb, clipped = rec.current.clipped
-      rec.current.close()
+      rec.current.close(); rec.current = null
       const buf = await loadBuffer(blob)
       // podejście zapisujemy jako MP3 (ok. 10× mniej miejsca); gdyby kodowanie się nie udało – zostaje WAV
       const file = await toMp3(buf).catch(() => blob)
@@ -417,7 +434,7 @@ export default function Studio() {
       }
       // W tle system może odciąć sieć – wyślij dopiero po powrocie do aplikacji (efekt wyżej).
       if (document.hidden) setPending({ ...p, deferred: true }); else await saveTake(p)
-    } catch (e) { toast(errText(e), true) } finally { setRecState('idle'); setRecT(0); setLevel(0); setTooLoud(false); leftApp.current = false }
+    } catch (e) { toast(errText(e), true) } finally { rec.current?.close(); rec.current = null; setRecState('idle'); setRecT(0); setLevel(0); setTooLoud(false); leftApp.current = false }
   }
 
   // kalibracja opóźnienia (głośnik → mikrofon)
@@ -566,7 +583,7 @@ export default function Studio() {
         {beat ? (
           <>
             <div className="row" style={{ marginBottom: 10 }}>
-              <button className="icon-btn play" onClick={() => toggle('beat')} disabled={!beatBuf} aria-label="Odsłuch bitu">
+              <button className="icon-btn play" onClick={() => toggle('beat')} disabled={!beatBuf || recState !== 'idle'} aria-label="Odsłuch bitu">
                 {playing === 'beat' ? <Pause size={20} /> : beatBuf ? <Play size={20} style={{ marginLeft: 2 }} /> : <Loader2 size={18} className="spin" />}
               </button>
               <div className="grow"><div className="item-title ellipsis">{beatName(beat)}</div><div className="item-sub">{beatInfo(beat)}</div></div>
@@ -646,7 +663,7 @@ export default function Studio() {
       <section className={'card stage' + (!done[1] ? ' locked' : '')}>
         <div className="stage-head">
           <span className={'stage-num ' + stepCls(2)}>{done[2] ? <Check size={16} /> : 3}</span><h2>Miks</h2>
-          <button className="icon-btn play" disabled={!vocal} onClick={() => toggle('mix')} aria-label="Odsłuch miksu">{playing === 'mix' ? <Pause size={20} /> : <Play size={20} style={{ marginLeft: 2 }} />}</button>
+          <button className="icon-btn play" disabled={!vocal || recState !== 'idle'} onClick={() => toggle('mix')} aria-label="Odsłuch miksu">{playing === 'mix' ? <Pause size={20} /> : <Play size={20} style={{ marginLeft: 2 }} />}</button>
         </div>
         <div className="slider-row"><span className="small muted">Bit</span><input type="range" min={0} max={1.2} step={0.01} value={mix.beatGain} onChange={(e) => setMix({ ...mix, beatGain: +e.target.value })} /><span className="small">{Math.round(mix.beatGain * 100)}</span></div>
         <div className="slider-row"><span className="small muted">Wokal</span><input type="range" min={0} max={VOCAL_GAIN_MAX} step={0.01} value={mix.vocalGain} onChange={(e) => { if (mainTake) localStorage.setItem(manualKey(mainTake.id), '1'); setMix({ ...mix, vocalGain: +e.target.value }) }} /><span className="small">{Math.round(mix.vocalGain * 100)}</span></div>
@@ -700,7 +717,7 @@ export default function Studio() {
           <BuySlot projectId={id} kind="cloud_projects" cost={cloud?.slotCost ?? 1} onDone={reloadCloud} /></div>}
         {masters.map((m) => (
           <div key={m.id} className="list-item" style={{ marginTop: 12, padding: 10, flexWrap: 'wrap', rowGap: 6 }}>
-            <MasterPlay a={m} />
+            <MasterPlay a={m} disabled={recState !== 'idle'} onBefore={() => { player.current.stop(); setPlaying(null); setLooping(false) }} />
             <div className="grow small" style={{ minWidth: 150 }}><div style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{m.meta.lufs != null ? `${String(m.meta.lufs).replace('.', ',')} LUFS · ${String(m.meta.true_peak).replace('.', ',')} dB` : 'Master'}</div>
               <div className="dim">{new Date(m.created_at).toLocaleString('pl-PL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div></div>
             <div className="row" style={{ gap: 4, marginLeft: 'auto' }}>
@@ -762,15 +779,18 @@ export default function Studio() {
   )
 }
 
-function MasterPlay({ a }: { a: Asset }) {
+function MasterPlay({ a, onBefore, disabled }: { a: Asset; onBefore: () => void; disabled?: boolean }) {
   const [audio] = useState(() => new Audio())
   const [on, setOn] = useState(false)
-  useEffect(() => () => audio.pause(), [audio])
+  useEffect(() => () => { audio.pause(); releaseHtmlAudio(audio) }, [audio])
   return (
-    <button className="icon-btn play" aria-label={on ? 'Pauza' : 'Odtwórz master'} onClick={async () => {
-      if (on) { audio.pause(); setOn(false); return }
+    <button className="icon-btn play" disabled={disabled} aria-label={on ? 'Pauza' : 'Odtwórz master'} onClick={async () => {
+      if (on) { audio.pause(); setOn(false); releaseHtmlAudio(audio); return }
+      onBefore()
+      claimHtmlAudio(audio, () => { audio.pause(); setOn(false) })
       if (!audio.src) { const u = await assetUrl(a); if (!u) return; audio.src = u }
-      audio.onended = () => setOn(false); await audio.play(); setOn(true)
+      audio.onended = () => { setOn(false); releaseHtmlAudio(audio) }
+      try { await audio.play(); setOn(true) } catch { releaseHtmlAudio(audio) }
     }}>{on ? <Pause size={20} /> : <Play size={20} style={{ marginLeft: 2 }} />}</button>
   )
 }
