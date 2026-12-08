@@ -82,7 +82,7 @@ export async function signInEmail(email: string, password: string, register: boo
   return register && !r.data.session
 }
 // Link potwierdzający z maila prowadzi na stronę „E-mail potwierdzony” (też Site URL w Supabase Auth).
-const CONFIRMED_URL = 'https://dawidthai125.github.io/brd-studio/konto-potwierdzone.html'
+const CONFIRMED_URL = 'https://brd.tajskiprojects.pl/konto-potwierdzone'
 export async function resendConfirmation(email: string) {
   if (DEMO) return
   const { error } = await supabase!.auth.resend({ type: 'signup', email, options: { emailRedirectTo: CONFIRMED_URL } })
