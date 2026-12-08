@@ -324,6 +324,8 @@ export default function Studio() {
     if (!skipCalHint && !cal && !localStorage.getItem(CAL_HINT)) { localStorage.setItem(CAL_HINT, '1'); setCalFirst(true); setCalOpen(true); return }
     // Podwójne stuknięcie w czasie otwierania mikrofonu dawało dwa nagrywania naraz, czyli dwa bity jednocześnie.
     if (recState !== 'idle' || starting.current || rec.current) return
+    // Bit jeszcze się wczytuje (zaraz po wejściu do projektu): nagranie poszłoby bez bitu.
+    if (!beatBuf) return
     starting.current = true
     player.current.stop(); setPlaying(null); setLooping(false); stopHtmlAudio()
     if (lyricsOnRec) setPrompterOpen(true)
@@ -613,11 +615,11 @@ export default function Studio() {
         <div className="row small muted" style={{ marginBottom: 8 }}><Headphones size={16} /><span className="grow">Najlepiej w słuchawkach. Bez nich aplikacja usunie bit z nagrania.</span>
           <button className="small grad-text" style={{ fontWeight: 700, whiteSpace: 'nowrap' }} onClick={() => setCalOpen(true)}>{cal ? `${Math.round(cal * 1000)} ms` : 'Kalibruj'}</button></div>
         <div className="rec-wrap">
-          <button className={'rec-btn' + (recState === 'on' || recState === 'count' ? ' on' : '')} disabled={!done[0] || recState === 'saving'}
+          <button className={'rec-btn' + (recState === 'on' || recState === 'count' ? ' on' : '')} disabled={!done[0] || recState === 'saving' || (recState === 'idle' && !beatBuf)}
             onClick={recState === 'on' ? stopRec : recState === 'count' ? cancelCount : () => void startRec()} aria-label={recState === 'idle' ? 'Nagrywaj' : 'Zatrzymaj'}>
             <span className="core" />
           </button>
-          <div className="timer">{recState === 'saving' ? (bleedOn && beatBuf ? 'Czyszczę i zapisuję…' : 'Zapisuję…') : recState === 'count' ? `Start za ${count}` : fmtTime(recT)}</div>
+          <div className="timer">{recState === 'saving' ? (bleedOn && beatBuf ? 'Czyszczę i zapisuję…' : 'Zapisuję…') : recState === 'count' ? `Start za ${count}` : recState === 'idle' && beat && !beatBuf ? 'Wczytuję bit…' : fmtTime(recT)}</div>
           <div className="meter"><div style={{ width: `${level * 100}%`, ...(tooLoud ? { background: '#FF5A5A' } : {}) }} /></div>
           {tooLoud && <div className="small" style={{ color: '#FF5A5A', fontWeight: 700, marginTop: 6 }}>Za głośno – odsuń telefon albo nagraj ciszej</div>}
         </div>
