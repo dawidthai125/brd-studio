@@ -7,7 +7,7 @@ export const OWNER = {
   nip: '8952035524',
   email: 'dawid.thai@int.pl',
 }
-export const UPDATED = '6 grudnia 2026'
+export const UPDATED = '8 grudnia 2026'
 
 export type Doc = { title: string; sections: [string, string[]][] }
 
@@ -86,7 +86,8 @@ export const PRIVACY: Doc = {
       'Mikrofonu używamy tylko podczas nagrywania, które sam uruchamiasz.',
     ]],
     ['4. Komu powierzamy dane', [
-      'Supabase – baza danych, logowanie i przechowywanie plików; serwery w Irlandii (UE).',
+      'Contabo GmbH – serwer, na którym działają baza danych, logowanie i przechowywanie plików; Niemcy (UE).',
+      'Brevo – wysyłka maili z potwierdzeniem konta i zmianą hasła; UE.',
       'RunPod – serwery GPU, które generują bity. Trafia tam tylko opis i ustawienia bitu, bez Twoich nagrań i danych konta. Serwery mogą znajdować się poza UE (m.in. w USA); przekazanie odbywa się na podstawie standardowych klauzul umownych.',
       'Apple i Google – płatności i logowanie, według ich własnych zasad prywatności.',
     ]],
