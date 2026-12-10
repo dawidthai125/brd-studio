@@ -1,7 +1,7 @@
 // Weryfikacja zakupów: Apple (StoreKit 2 JWS, łańcuch do Apple Root CA G3) i Google Play (Android Publisher API).
 // Zapis do bazy przez funkcje store_* (migracja 8). Sekrety tylko w zmiennych środowiskowych Supabase.
-import { Buffer } from 'node:buffer'
-import { Environment, SignedDataVerifier, type JWSTransactionDecodedPayload } from 'npm:@apple/app-store-server-library@3.1.0'
+import type { JWSTransactionDecodedPayload, ResponseBodyV2DecodedPayload } from 'npm:@apple/app-store-server-library@3.1.0'
+import { AppleVerifier } from './apple-jws.ts'
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
 
 // Publiczny certyfikat główny Apple (SHA-256 63:34:3A:BF:…:91:79), pobrany z apple.com/certificateauthority.
@@ -12,21 +12,23 @@ export const PACKAGE_NAME = Deno.env.get('ANDROID_PACKAGE') ?? 'pl.brdstudio.app
 export const SUB_PRODUCTS = new Set(['brd_studio_monthly', 'brd_studio_yearly', 'brd_studio'])
 
 // ---------- Apple ----------
-function verifiers(): SignedDataVerifier[] {
-  const root = [Buffer.from(APPLE_ROOT_G3, 'base64')]
+// Własna weryfikacja na WebCrypto (apple-jws.ts): SignedDataVerifier z biblioteki Apple nie działa w edge-runtime.
+function verifiers(): AppleVerifier[] {
+  const root = Uint8Array.from(atob(APPLE_ROOT_G3), (c) => c.charCodeAt(0))
   const appId = Number(Deno.env.get('APPLE_APP_ID') ?? '0') || undefined
-  const list = [new SignedDataVerifier(root, false, Environment.SANDBOX, BUNDLE_ID)]
+  const list = [new AppleVerifier(root, 'Sandbox', BUNDLE_ID)]
   // Produkcja wymaga numeru aplikacji z App Store Connect (APPLE_APP_ID).
-  if (appId) list.unshift(new SignedDataVerifier(root, false, Environment.PRODUCTION, BUNDLE_ID, appId))
+  if (appId) list.unshift(new AppleVerifier(root, 'Production', BUNDLE_ID, appId))
   return list
 }
-async function tryAll<T>(fn: (v: SignedDataVerifier) => Promise<T>): Promise<T> {
+async function tryAll<T>(fn: (v: AppleVerifier) => Promise<T>): Promise<T> {
   let last: unknown
   for (const v of verifiers()) { try { return await fn(v) } catch (e) { last = e } }
+  console.error('apple: weryfikacja podpisu nieudana:', last instanceof Error ? last.message : last)
   throw last ?? new Error('verify_failed')
 }
-export const appleTransaction = (jws: string) => tryAll((v) => v.verifyAndDecodeTransaction(jws))
-export const appleNotification = (payload: string) => tryAll((v) => v.verifyAndDecodeNotification(payload))
+export const appleTransaction = (jws: string) => tryAll((v) => v.transaction<JWSTransactionDecodedPayload>(jws))
+export const appleNotification = (payload: string) => tryAll((v) => v.notification<ResponseBodyV2DecodedPayload>(payload))
 
 export function appleIsTrial(t: JWSTransactionDecodedPayload): boolean {
   const x = t as JWSTransactionDecodedPayload & { offerDiscountType?: string; price?: number }
