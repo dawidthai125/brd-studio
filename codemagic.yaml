@@ -11,9 +11,6 @@ workflows:
     environment:
       groups:
         - brd_studio
-      ios_signing:
-        distribution_type: app_store
-        bundle_identifier: pl.brdstudio.app
       node: 24
       xcode: 27.2  # iPhone Duo wymaga min. Xcode 27.1 (iOS 27.1 SDK); stała wersja, nie „latest” (beta)
       vars:
@@ -47,6 +44,13 @@ workflows:
         script: |
           set -e
           perl -i -pe 's/CURRENT_PROJECT_VERSION = \d+;/CURRENT_PROJECT_VERSION = '"$((BUILD_NUMBER + BUILD_OFFSET))"';/g; s/MARKETING_VERSION = [^;]+;/MARKETING_VERSION = '"${BRD_VERSION_NAME:-1.0.1}"';/g' "$XCODE_PROJECT/project.pbxproj"
+      - name: Podpis (wspólny certyfikat, profil z ASC, bez tworzenia nowych)
+        script: |
+          set -e
+          # CERTIFICATE_PRIVATE_KEY (grupa brd_studio) = klucz certyfikatu apple_dist_shared; bez --create
+          keychain initialize
+          app-store-connect fetch-signing-files "pl.brdstudio.app" --type IOS_APP_STORE
+          keychain add-certificates
       - name: Profil na projekcie
         script: xcode-project use-profiles
       - name: Budowa IPA
