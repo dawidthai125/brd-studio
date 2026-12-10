@@ -4,7 +4,7 @@
 workflows:
   brd-studio-ios:
     name: BRD Studio iOS (TestFlight)
-    max_build_duration: 60
+    max_build_duration: 15  # build trwa ~3-4 min; krótki limit, żeby zawieszony build nie palił minut Mac
     instance_type: mac_mini_m2
     integrations:
       app_store_connect: ObronaStrozy
@@ -17,8 +17,12 @@ workflows:
       node: 24
       xcode: 27.2  # iPhone Duo wymaga min. Xcode 27.1 (iOS 27.1 SDK); stała wersja, nie „latest” (beta)
       vars:
+        BUILD_OFFSET: 100  # nowe konto Codemagic liczy BUILD_NUMBER od 1; stare buildy w ASC doszły do 13
         XCODE_PROJECT: app/ios/App/App.xcodeproj
         XCODE_SCHEME: App
+    cache:
+      cache_paths:
+        - $HOME/.npm
     scripts:
       - name: Aplikacja i powłoka Capacitor
         script: |
@@ -42,7 +46,7 @@ workflows:
       - name: Numer buildu i wersja
         script: |
           set -e
-          perl -i -pe 's/CURRENT_PROJECT_VERSION = \d+;/CURRENT_PROJECT_VERSION = '"$BUILD_NUMBER"';/g; s/MARKETING_VERSION = [^;]+;/MARKETING_VERSION = '"${BRD_VERSION_NAME:-1.0.1}"';/g' "$XCODE_PROJECT/project.pbxproj"
+          perl -i -pe 's/CURRENT_PROJECT_VERSION = \d+;/CURRENT_PROJECT_VERSION = '"$((BUILD_NUMBER + BUILD_OFFSET))"';/g; s/MARKETING_VERSION = [^;]+;/MARKETING_VERSION = '"${BRD_VERSION_NAME:-1.0.1}"';/g' "$XCODE_PROJECT/project.pbxproj"
       - name: Profil na projekcie
         script: xcode-project use-profiles
       - name: Budowa IPA
