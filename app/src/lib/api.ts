@@ -71,7 +71,10 @@ export const isOffline = (e: unknown) => {
 export class OfflineError extends Error { constructor() { super('Brak połączenia z internetem') } }
 export function onAuth(fn: () => void) {
   if (DEMO) return onChange(fn)
-  const { data } = supabase!.auth.onAuthStateChange(() => fn())
+  // Wywołanie odroczone: supabase-js czeka na callback w trakcie odświeżania tokenu (TOKEN_REFRESHED), zanim zwolni
+  // „odświeżanie w toku”. check() woła getSession/refreshSession, które czekały na to samo odświeżanie – zakleszczenie:
+  // każde kolejne zapytanie (podpisany adres bitu, projekty) wisiało bez końca, bez błędu. Callback musi być synchroniczny.
+  const { data } = supabase!.auth.onAuthStateChange(() => { setTimeout(fn, 0) })
   return () => data.subscription.unsubscribe()
 }
 // Zwraca true, gdy konto założono, ale trzeba jeszcze potwierdzić e-mail (brak sesji po rejestracji).
