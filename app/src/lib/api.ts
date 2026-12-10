@@ -293,11 +293,13 @@ export async function assetUrl(a: Asset): Promise<string | null> {
       if (!blobs.has(a.storage_path)) blobs.set(a.storage_path, await synthDemoBeat(Number(a.meta.bpm), !!a.meta.minor))
       return URL.createObjectURL(blobs.get(a.storage_path)!)
     }
-    const { data } = await supabase!.storage.from('catalog').createSignedUrl(a.storage_path.slice('catalog:'.length), 3600)
+    const { data, error } = await supabase!.storage.from('catalog').createSignedUrl(a.storage_path.slice('catalog:'.length), 3600)
+    if (error) throw error
     return data?.signedUrl ?? null
   }
   if (DEMO) { const b = blobs.get(a.storage_path); return b ? URL.createObjectURL(b) : null }
-  const { data } = await supabase!.storage.from('audio').createSignedUrl(a.storage_path, 3600)
+  const { data, error } = await supabase!.storage.from('audio').createSignedUrl(a.storage_path, 3600)
+  if (error) throw error
   return data?.signedUrl ?? null
 }
 export async function deleteAsset(a: Asset) {

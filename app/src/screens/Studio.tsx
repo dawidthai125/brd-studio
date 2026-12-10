@@ -5,7 +5,7 @@ import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Downloa
 import { getProject, updateProject, deleteProject, listAssets, listCatalog, setProjectBeat, uploadAsset, deleteAsset, assetUrl, limitError, cloudCopy, getCloudLimits, BEAT_GEN, type Asset,
   listTracks, createTrack, updateTrack, deleteTrack, updateAssetMeta, getTrialStatus, trialClaim, getMasterWeek, masterUse, MAIN_TRACK, type Track, type TrackRole } from '../lib/api'
 import { useNotes, LyricsCard, Prompter, BuySlot, countdownSecs, setCountdownSecs, openLyricsOnRec, setOpenLyricsOnRec } from '../components/Lyrics'
-import { Player, Recorder, claimHtmlAudio, releaseHtmlAudio, stopHtmlAudio, removeBleedOn, setRemoveBleed, calibrateLatency, calibratedLatency, clearCalibration, loadBuffer, vocalAfterChain, DUCK_DB, peaks, renderMix, toWav, fmtTime, defaultMix, bakeVocal, type MixSettings, type MixExtra } from '../lib/audio'
+import { Player, Recorder, claimHtmlAudio, releaseHtmlAudio, stopHtmlAudio, removeBleedOn, setRemoveBleed, calibrateLatency, calibratedLatency, clearCalibration, loadBuffer, withTimeout, LOAD_TIMEOUT_MS, vocalAfterChain, DUCK_DB, peaks, renderMix, toWav, fmtTime, defaultMix, bakeVocal, type MixSettings, type MixExtra } from '../lib/audio'
 import { compose, estimateBpm, sungRatio, autoStyle, harmonize, STYLES, STYLE_NAMES, type Piece } from '../lib/tracks'
 import { TrackChips, TrackMixer, FragmentPanel, StylePanel, type Fragment } from '../components/Tracks'
 import { master as runMaster } from '../lib/master'
@@ -77,7 +77,18 @@ export default function Studio() {
   // bufory audio
   const [beatBuf, setBeatBuf] = useState<AudioBuffer | null>(null)
   const [vocBuf, setVocBuf] = useState<AudioBuffer | null>(null)
-  useEffect(() => { setBeatBuf(null); if (beat) assetUrl(beat).then((u) => { if (u) return loadBuffer(u).then(setBeatBuf) }).catch(() => toast('Nie udało się wczytać bitu', true)) }, [beat?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Bit: podpisany adres + pobranie z limitem czasu. Błąd = komunikat i „Spróbuj ponownie” (nie wieczne „Wczytuję bit…”).
+  const [beatErr, setBeatErr] = useState(false)
+  const [beatTry, setBeatTry] = useState(0)
+  useEffect(() => {
+    let live = true
+    setBeatBuf(null); setBeatErr(false)
+    if (beat) withTimeout(assetUrl(beat), LOAD_TIMEOUT_MS)
+      .then((u) => { if (!u) throw new Error('brak adresu bitu'); return loadBuffer(u) })
+      .then((b) => { if (live) setBeatBuf(b) })
+      .catch(() => { if (live) { setBeatErr(true); toast('Nie udało się wczytać bitu. Sprawdź internet i spróbuj ponownie.', true) } })
+    return () => { live = false }
+  }, [beat?.id, beatTry]) // eslint-disable-line react-hooks/exhaustive-deps
   // Bufory nagrań w użyciu (baza + dogrywki każdej ścieżki); niepotrzebne są zwalniane z pamięci.
   const bufCache = useRef(new Map<string, AudioBuffer>())
   const [bufTick, setBufTick] = useState(0)
@@ -586,9 +597,10 @@ export default function Studio() {
           <>
             <div className="row" style={{ marginBottom: 10 }}>
               <button className="icon-btn play" onClick={() => toggle('beat')} disabled={!beatBuf || recState !== 'idle'} aria-label="Odsłuch bitu">
-                {playing === 'beat' ? <Pause size={20} /> : beatBuf ? <Play size={20} style={{ marginLeft: 2 }} /> : <Loader2 size={18} className="spin" />}
+                {playing === 'beat' ? <Pause size={20} /> : beatBuf ? <Play size={20} style={{ marginLeft: 2 }} /> : beatErr ? <Music2 size={18} /> : <Loader2 size={18} className="spin" />}
               </button>
               <div className="grow"><div className="item-title ellipsis">{beatName(beat)}</div><div className="item-sub">{beatInfo(beat)}</div></div>
+              {beatErr && <button className="btn sm" onClick={() => setBeatTry((x) => x + 1)}>Spróbuj ponownie</button>}
             </div>
             <Wave data={beatPeaks} progress={playing === 'beat' ? progress : 0} height={48} />
           </>
@@ -619,7 +631,7 @@ export default function Studio() {
             onClick={recState === 'on' ? stopRec : recState === 'count' ? cancelCount : () => void startRec()} aria-label={recState === 'idle' ? 'Nagrywaj' : 'Zatrzymaj'}>
             <span className="core" />
           </button>
-          <div className="timer">{recState === 'saving' ? (bleedOn && beatBuf ? 'Czyszczę i zapisuję…' : 'Zapisuję…') : recState === 'count' ? `Start za ${count}` : recState === 'idle' && beat && !beatBuf ? 'Wczytuję bit…' : fmtTime(recT)}</div>
+          <div className="timer">{recState === 'saving' ? (bleedOn && beatBuf ? 'Czyszczę i zapisuję…' : 'Zapisuję…') : recState === 'count' ? `Start za ${count}` : recState === 'idle' && beat && !beatBuf ? (beatErr ? 'Bit się nie wczytał' : 'Wczytuję bit…') : fmtTime(recT)}</div>
           <div className="meter"><div style={{ width: `${level * 100}%`, ...(tooLoud ? { background: '#FF5A5A' } : {}) }} /></div>
           {tooLoud && <div className="small" style={{ color: '#FF5A5A', fontWeight: 700, marginTop: 6 }}>Za głośno – odsuń telefon albo nagraj ciszej</div>}
         </div>

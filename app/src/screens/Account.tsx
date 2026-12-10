@@ -1,10 +1,18 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { App as CapApp } from '@capacitor/app'
 import { Link } from 'react-router-dom'
 import { Crown, LogOut, Shield, FileText, Trash2, ChevronRight, Plus, Minus, Gauge } from 'lucide-react'
 import { perfTracks, type PerfResult } from '../lib/audio'
 import { clipSupport } from '../lib/clip'
 import { getSubscription, getTrialStatus, trialReset, getBalance, getLedger, getPacks, buyPack, signOut, currentUser, demoFirstPayment, restorePurchases, BEAT_GEN, type CoinPack } from '../lib/api'
 import { DEMO } from '../lib/supabase'
+
+// Wersja z builda (versionName w sklepie), a nie wpisana na sztywno.
+function useAppVersion() {
+  const [v, setV] = useState('')
+  useEffect(() => { if (NATIVE) CapApp.getInfo().then((i) => setV(`${i.version} (${i.build})`)).catch(() => {}) }, [])
+  return v || 'web'
+}
 import { manageSubscription, NATIVE, PurchaseCancelled } from '../lib/store'
 import DeleteAccount from '../components/DeleteAccount'
 import { DemoBanner, Sheet, TopBar, useData, useToast, errText, ask } from '../components/ui'
@@ -19,6 +27,7 @@ export default function Account() {
   const toast = useToast()
   const [user] = useData(currentUser)
   const [sub] = useData(getSubscription)
+  const appVer = useAppVersion()
   const [bal] = useData(getBalance)
   const [trial, reloadTrial] = useData(getTrialStatus)
   const [ledger] = useData(getLedger)
@@ -42,7 +51,7 @@ export default function Account() {
   }
   const doRestore = async () => {
     setBusy('restore')
-    try { const n = await restorePurchases(); toast(n ? 'Zakupy przywrócone' : 'Nie znaleziono zakupów', !n) } catch (e) { toast(errText(e), true) } finally { setBusy(null) }
+    try { const n = await restorePurchases(); toast(n ? 'Zakupy przywrócone' : sub?.active ? 'Plan jest już aktywny – nie ma nic do przywrócenia' : 'Nie znaleziono zakupów', !n && !sub?.active) } catch (e) { toast(errText(e), true) } finally { setBusy(null) }
   }
   const daysLeft = sub?.until ? Math.max(0, Math.ceil((new Date(sub.until).getTime() - Date.now()) / 864e5)) : 0
   const best = packs && packs.length > 1 ? packs.reduce((a, b) => (b.price_pln / b.coins < a.price_pln / a.coins ? b : a)) : null
@@ -142,7 +151,7 @@ export default function Account() {
         <button className="row" style={{ padding: 16, width: '100%' }} onClick={() => void signOut()}><LogOut size={20} color="var(--muted)" /><span className="grow" style={{ textAlign: 'left' }}>Wyloguj</span></button>
       </div>
       <DeleteAccount subActive={!!sub?.active} />
-      <p className="center small dim">{user?.email ?? ''} · wersja 0.1</p>
+      <p className="center small dim">{user?.email ?? ''} · wersja {appVer}</p>
 
     </div>
   )

@@ -57,15 +57,32 @@ export function releaseHtmlAudio(audio: HTMLAudioElement) { if (htmlNow?.audio =
 export function stopHtmlAudio() { const n = htmlNow; htmlNow = null; n?.stop() }
 
 const cache = new Map<string, Promise<AudioBuffer>>()
+export const LOAD_TIMEOUT_MS = 20000
+export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((ok, fail) => {
+    const t = setTimeout(() => fail(new Error('timeout')), ms)
+    p.then((v) => { clearTimeout(t); ok(v) }, (e) => { clearTimeout(t); fail(e) })
+  })
+}
 // cache = false dla nagrań (dużo i duże) – w pamięci zostaje tylko to, co jest w użyciu.
 export function loadBuffer(src: string | Blob, keep = true): Promise<AudioBuffer> {
   const k = typeof src === 'string' && keep ? src : ''
   if (k && cache.has(k)) return cache.get(k)!
   const p = (async () => {
-    const data = typeof src === 'string' ? await (await fetch(src)).arrayBuffer() : await src.arrayBuffer()
-    return audioCtx().decodeAudioData(data)
+    let data: ArrayBuffer
+    if (typeof src === 'string') {
+      // limit czasu: zawieszone pobieranie nie może trzymać "Wczytuję bit…" bez końca
+      const ac = new AbortController()
+      const t = setTimeout(() => ac.abort(), LOAD_TIMEOUT_MS)
+      try {
+        const res = await fetch(src, { signal: ac.signal })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        data = await res.arrayBuffer()
+      } finally { clearTimeout(t) }
+    } else data = await src.arrayBuffer()
+    return withTimeout(audioCtx().decodeAudioData(data), LOAD_TIMEOUT_MS)
   })()
-  if (k) cache.set(k, p)
+  if (k) { cache.set(k, p); p.catch(() => cache.delete(k)) }
   return p
 }
 
