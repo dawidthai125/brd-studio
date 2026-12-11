@@ -87,14 +87,19 @@ const PL: [RegExp, string][] = [
   [/email rate limit/i, 'Wysłaliśmy już dużo maili. Spróbuj ponownie za godzinę.'],
   [/rate limit|too many requests/i, 'Za dużo prób. Odczekaj kilka minut i spróbuj ponownie.'],
   [/failed to fetch|network ?error|load failed/i, 'Brak połączenia z internetem.'],
+  [/permission denied|row-level security|42501/i, 'Serwer odmówił zapisu (brak uprawnień). Spróbuj później albo napisz do nas.'],
 ]
+// Błędy bazy (Supabase PostgrestError) to zwykłe obiekty { message, code }, nie Error – też pokaż ich treść.
 export const errText = (e: unknown) => {
-  if (!(e instanceof Error)) return 'Coś poszło nie tak'
+  const msg = e instanceof Error ? e.message
+    : (e && typeof e === 'object' && typeof (e as { message?: unknown }).message === 'string') ? [(e as { message: string }).message, (e as { code?: string }).code].filter(Boolean).join(' ')
+    : ''
+  if (!msg) return 'Coś poszło nie tak'
   // „For security purposes, you can only request this after 42 seconds.”
-  const sec = /for security purposes.*?(\d+)\s*second/i.exec(e.message)
+  const sec = /for security purposes.*?(\d+)\s*second/i.exec(msg)
   if (sec) return `Za dużo prób. Spróbuj ponownie za ${sec[1]} s.`
-  if (/for security purposes/i.test(e.message)) return 'Za dużo prób. Spróbuj ponownie za minutę.'
-  return PL.find(([re]) => re.test(e.message))?.[1] ?? e.message
+  if (/for security purposes/i.test(msg)) return 'Za dużo prób. Spróbuj ponownie za minutę.'
+  return PL.find(([re]) => re.test(msg))?.[1] ?? msg
 }
 
 // ---------- elementy ----------
