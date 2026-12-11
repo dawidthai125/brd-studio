@@ -806,6 +806,7 @@ export default function Studio() {
         <button className="btn primary block" disabled={saveBusy} onClick={() => void saveTo('device')}>{saveBusy ? <Loader2 size={18} className="spin" /> : <Smartphone size={18} />}{Capacitor.getPlatform() === 'ios' ? 'W telefonie (Pliki → BRD Studio)' : 'W telefonie (Pobrane → BRD Studio)'}</button>
         <button className="btn block" disabled={saveBusy} onClick={() => void saveTo('cloud')}><Cloud size={18} />{Capacitor.getPlatform() === 'ios' ? 'W iCloud Drive lub innej chmurze' : 'Na Dysku Google lub w innej chmurze'}</button>
         <p className="small dim" style={{ marginBottom: 0 }}>{Capacitor.getPlatform() === 'ios' ? 'Chmura: wybierz „Zapisz w Plikach” → iCloud Drive.' : 'Chmura: wybierz „Dysk” w oknie udostępniania.'} Przydaje się, gdy w telefonie brakuje miejsca.</p>
+        <button className="btn ghost block" disabled={saveBusy} onClick={() => setToSave(null)} style={{ marginTop: 8 }}>Zamknij</button>
       </Sheet>
 
       <Sheet open={menuOpen} onClose={() => setMenuOpen(false)}>
