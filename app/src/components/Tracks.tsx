@@ -105,9 +105,9 @@ export function StylePanel({ mix, setMix, autoInfo, hasKey }: { mix: MixSettings
           <button key={s} className={'note-tab' + (mix.style === s ? ' on' : '')} onClick={() => pick(s)}>{s === 'auto' ? 'Auto' : STYLE_NAMES[s]}</button>
         ))}
       </div>
-      <div className="slider-row" style={{ marginTop: 10 }}><span className="small muted">Delay</span>
+      <div className="slider-row" style={{ marginTop: 10, gridTemplateColumns: '76px 1fr auto' }}><span className="small muted">Delay</span>
         <input type="range" min={0} max={0.4} step={0.01} value={mix.delay} onChange={(e) => setMix({ ...mix, delay: +e.target.value })} />
-        <select className="input" style={{ padding: '4px 6px', width: 'auto' }} value={mix.delayDiv} onChange={(e) => setMix({ ...mix, delayDiv: e.target.value as DelayDiv })}>
+        <select className="input" style={{ padding: '4px 6px', width: 'auto', minWidth: 64 }} value={mix.delayDiv} onChange={(e) => setMix({ ...mix, delayDiv: e.target.value as DelayDiv })}>
           <option value="1/8">1/8</option><option value="1/4">1/4</option><option value="1/4.">1/4 z kropką</option>
         </select></div>
       <div className="slider-row"><span className="small muted">Dubel</span>
