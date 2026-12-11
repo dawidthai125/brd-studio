@@ -29,11 +29,6 @@ async function download(blob: Blob, name: string, toast: (t: string, err?: boole
   } catch (e) { toast(`Nie udało się zapisać pliku: ${errText(e)}`, true) }
 }
 
-// Eksport miksu i pobranie mastera: od razu do Pobranych/BRD Studio (iOS: Pliki → BRD Studio), jak kopia projektu – bez okna „Udostępnij”.
-async function saveExport(blob: Blob, name: string, toast: (t: string, err?: boolean) => void) {
-  try { toast(`Zapisano: ${await saveToDevice(blob, name)}`) } catch (e) { toast(`Nie udało się zapisać pliku: ${errText(e)}`, true) }
-}
-
 // Kolejny numer podejścia: po usunięciu któregoś nie powtarzaj istniejącej nazwy.
 const nextTakeNo = (takes: Asset[]) =>
   Math.max(takes.length, ...takes.map((t) => Number(/(\d+)$/.exec(String(t.meta.name ?? ''))?.[1] ?? 0))) + 1
@@ -498,7 +493,7 @@ export default function Studio() {
       // bez tego głośny wokal + bit dają w pliku twardy przester (WAV obcina > 0 dBFS)
       const cut = fitPeak(Array.from({ length: mixBuf.numberOfChannels }, (_, i) => mixBuf.getChannelData(i)))
       const file = await toMp3(mixBuf).catch(() => toWav(mixBuf))
-      await saveExport(file, `${project?.title || 'BRD'} - miks.${file.type === 'audio/mpeg' ? 'mp3' : 'wav'}`, toast)
+      setToSave({ blob: file, name: `${project?.title || 'BRD'} - miks.${file.type === 'audio/mpeg' ? 'mp3' : 'wav'}` })
       if (cut > 0) toast(`Miks był za głośny – ściszyłem cały plik o ${cut.toString().replace('.', ',')} dB, żeby nie było przesteru. Głośność do publikacji ustawi Master.`)
       setMixedOnce(true); localStorage.setItem(mixKey(id) + '-done', '1')
     } catch (e) { toast(errText(e), true) } finally { setBusy(null) }
@@ -526,6 +521,21 @@ export default function Studio() {
   // wybór bitu
   const [pickOpen, setPickOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  // Eksport miksu i pobranie mastera: wybór – w telefonie (Pobrane / Pliki) albo w chmurze (iCloud, Dysk Google przez systemowe okno).
+  // Przy pełnej pamięci telefonu zapis w telefonie się nie uda – wtedy podpowiadamy chmurę, okienko zostaje otwarte.
+  const [toSave, setToSave] = useState<{ blob: Blob; name: string } | null>(null)
+  const [saveBusy, setSaveBusy] = useState(false)
+  const saveTo = async (where: 'device' | 'cloud') => {
+    if (!toSave) return
+    setSaveBusy(true)
+    try {
+      if (where === 'device') { toast(`Zapisano: ${await saveToDevice(toSave.blob, toSave.name)}`); setToSave(null) }
+      else { const r = await saveFile(toSave.blob, toSave.name); if (r !== 'cancelled') setToSave(null); if (r === 'downloaded') toast('Plik zapisany w Pobranych') }
+    } catch (e) {
+      const full = /space|storage|quota|ENOSPC|full/i.test(String((e as Error)?.message))
+      toast(full ? 'Brak miejsca w telefonie – zapisz w chmurze.' : `Nie udało się zapisać pliku: ${errText(e)}`, true)
+    } finally { setSaveBusy(false) }
+  }
   const [backupBusy, setBackupBusy] = useState<'device' | 'share' | null>(null)
   const [backupStep, setBackupStep] = useState('')
   const backup = async (to: 'device' | 'share') => {
@@ -742,7 +752,7 @@ export default function Studio() {
             <div className="grow small" style={{ minWidth: 150 }}><div style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{m.meta.lufs != null ? `${String(m.meta.lufs).replace('.', ',')} LUFS · ${String(m.meta.true_peak).replace('.', ',')} dB` : 'Master'}</div>
               <div className="dim">{new Date(m.created_at).toLocaleString('pl-PL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div></div>
             <div className="row" style={{ gap: 4, marginLeft: 'auto' }}>
-            <button className="icon-btn" onClick={async () => { const u = await assetUrl(m); if (u) { const b = await (await fetch(u)).blob(); await saveExport(b, `${project?.title || 'BRD'} - master.${/mpeg|mp3/.test(String(m.meta.mime || b.type)) ? 'mp3' : 'wav'}`, toast) } }} aria-label="Pobierz"><Download size={18} /></button>
+            <button className="icon-btn" onClick={async () => { const u = await assetUrl(m); if (u) { const b = await (await fetch(u)).blob(); setToSave({ blob: b, name: `${project?.title || 'BRD'} - master.${/mpeg|mp3/.test(String(m.meta.mime || b.type)) ? 'mp3' : 'wav'}` }) } }} aria-label="Pobierz"><Download size={18} /></button>
             <button className="icon-btn" onClick={async () => { const u = await assetUrl(m); if (!u) return; try { setClipAudio(await loadBuffer(u, false)); setClipOpen(true) } catch (e) { toast(errText(e), true) } }} aria-label="Klip MP4"><Film size={18} /></button>
             {m.meta.local && !m.meta.cloud_id
               ? <button className="icon-btn" disabled={copying !== null || cloudFull} onClick={() => void saveToCloud(m)} aria-label="Zapisz kopię w chmurze">{copying === m.id ? <Loader2 size={18} className="spin" /> : <CloudUpload size={18} />}</button>
@@ -784,6 +794,14 @@ export default function Studio() {
         {cal && <button className="btn ghost block" onClick={() => { clearCalibration(); setCal(null) }}>Wróć do automatycznego</button>}
         {calFirst && <button className="btn ghost block" disabled={calBusy} onClick={() => { setCalOpen(false); setCalFirst(false); void startRec(true) }}>{cal ? 'Nagrywaj' : 'Pomiń i nagrywaj'}</button>}
         <p className="small dim" style={{ marginBottom: 0 }}>Słuchawki Bluetooth mają duże, zmienne opóźnienie – do nagrywania lepsze są przewodowe. Przesunięcie możesz też poprawić suwakiem w miksie.</p>
+      </Sheet>
+
+      <Sheet open={!!toSave} onClose={() => { if (!saveBusy) setToSave(null) }}>
+        <h2 style={{ margin: '0 0 6px', fontSize: 20 }}>Gdzie zapisać?</h2>
+        <p className="small muted" style={{ marginTop: 0 }}>{toSave?.name} · {toSave ? (toSave.blob.size / 1048576).toFixed(1).replace('.', ',') : 0} MB</p>
+        <button className="btn primary block" disabled={saveBusy} onClick={() => void saveTo('device')}>{saveBusy ? <Loader2 size={18} className="spin" /> : <Smartphone size={18} />}{Capacitor.getPlatform() === 'ios' ? 'W telefonie (Pliki → BRD Studio)' : 'W telefonie (Pobrane → BRD Studio)'}</button>
+        <button className="btn block" disabled={saveBusy} onClick={() => void saveTo('cloud')}><Cloud size={18} />{Capacitor.getPlatform() === 'ios' ? 'W iCloud Drive lub innej chmurze' : 'Na Dysku Google lub w innej chmurze'}</button>
+        <p className="small dim" style={{ marginBottom: 0 }}>{Capacitor.getPlatform() === 'ios' ? 'Chmura: wybierz „Zapisz w Plikach” → iCloud Drive.' : 'Chmura: wybierz „Dysk” w oknie udostępniania.'} Przydaje się, gdy w telefonie brakuje miejsca.</p>
       </Sheet>
 
       <Sheet open={menuOpen} onClose={() => setMenuOpen(false)}>
