@@ -455,9 +455,11 @@ export default function Studio() {
   const [cal, setCal] = useState<number | null>(calibratedLatency)
   const [calFirst, setCalFirst] = useState(false)
   const [calBusy, setCalBusy] = useState(false)
+  const [calErr, setCalErr] = useState<string | null>(null)
   const runCal = async () => {
-    setCalBusy(true)
-    try { const d = await calibrateLatency(); setCal(d); toast(`Opóźnienie: ${Math.round(d * 1000)} ms – zapisane`) } catch (e) { toast(errText(e), true) } finally { setCalBusy(false) }
+    setCalBusy(true); setCalErr(null)
+    // Błąd zostaje w okienku kalibracji (toast znikał, a przy wyciszonym telefonie pomiar kończył się bez widocznej podpowiedzi).
+    try { const d = await calibrateLatency(); setCal(d); toast(`Opóźnienie: ${Math.round(d * 1000)} ms – zapisane`) } catch (e) { setCalErr(errText(e)) } finally { setCalBusy(false) }
   }
 
   // kopie masterów w chmurze (5 projektów na konto, kolejne za coiny)
@@ -766,12 +768,13 @@ export default function Studio() {
         <button className="btn primary block" onClick={() => nav(`/generuj?p=${id}`)}><Sparkles size={18} />Wygeneruj nowy · 1 BRD Coin</button></>}
       </Sheet>
 
-      <Sheet open={calOpen} onClose={() => { setCalOpen(false); setCalFirst(false) }}>
+      <Sheet open={calOpen} onClose={() => { setCalOpen(false); setCalFirst(false); setCalErr(null) }}>
         <h2 style={{ margin: '0 0 8px', fontSize: 20 }}>Kalibracja opóźnienia</h2>
         <p className="muted small" style={{ marginTop: 0 }}>Telefon zmierzy, ile trwa droga dźwięku z głośnika do mikrofonu, i wyrówna nagrania z bitem.
-          Zdejmij słuchawki, podgłośnij, połóż telefon na stole i bądź cicho przez 4 sekundy.</p>
+          Zdejmij słuchawki, podgłośnij multimedia (przy wyciszonym telefonie pomiar się nie uda), połóż telefon na stole i bądź cicho przez 4 sekundy.</p>
         {calFirst && !cal && <p className="small" style={{ marginTop: 0 }}><b>Zanim nagrasz pierwszy raz:</b> bez kalibracji wokal może być lekko spóźniony względem bitu. Pomiar trwa 4 sekundy i zostaje zapamiętany.</p>}
         {cal && <p className="small">Zapisane: <b>{Math.round(cal * 1000)} ms</b></p>}
+        {calErr && <p className="small" role="alert" style={{ color: '#FF4D5E', fontWeight: 600 }}>{calErr}</p>}
         <button className="btn primary block" disabled={calBusy} onClick={runCal}>{calBusy ? <><Loader2 size={18} className="spin" />Słucham kliknięć…</> : 'Zmierz'}</button>
         {cal && <button className="btn ghost block" onClick={() => { clearCalibration(); setCal(null) }}>Wróć do automatycznego</button>}
         {calFirst && <button className="btn ghost block" disabled={calBusy} onClick={() => { setCalOpen(false); setCalFirst(false); void startRec(true) }}>{cal ? 'Nagrywaj' : 'Pomiń i nagrywaj'}</button>}

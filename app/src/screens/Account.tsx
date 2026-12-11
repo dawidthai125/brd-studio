@@ -79,6 +79,14 @@ export default function Account() {
             <div className="small muted">{zl(p.price_pln / p.coins)} za monetę</div>
           </button>
         ))}
+        {/* Miejsce na pakiety, zanim wczytają się ceny ze sklepu – bez przesuwania ekranu. */}
+        {!packs && [0, 1].map((i) => (
+          <div key={i} className="card grow" aria-hidden style={{ marginTop: 0, opacity: 0.4 }}>
+            <div className="row" style={{ gap: 8 }}><span className="coin-dot">B</span><span style={{ fontSize: 26, fontWeight: 850 }}>…</span></div>
+            <div style={{ fontWeight: 700, marginTop: 8 }}>&nbsp;</div>
+            <div className="small muted">&nbsp;</div>
+          </div>
+        ))}
       </div>
 
       </>

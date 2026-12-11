@@ -519,8 +519,10 @@ export async function calibrateLatency(): Promise<number> {
     }
     await new Promise((r) => setTimeout(r, (0.3 + clicks[clicks.length - 1] + 0.7) * 1000))
     const rec = await cap.stop(from)
+    let peak = 0; for (let i = 0; i < rec.length; i++) peak = Math.max(peak, Math.abs(rec[i]))
+    if (peak < 0.01) throw new Error('Mikrofon nic nie słyszy. Podgłośnij multimedia (przyciskiem głośności) i sprawdź dostęp do mikrofonu.')
     const d = measureDelay(rec, sr, clicks)
-    if (d === null || d < 0.01 || d > 0.65) throw new Error('Nie usłyszałem kliknięć. Zdejmij słuchawki, podgłośnij i spróbuj w ciszy.')
+    if (d === null || d < 0.01 || d > 0.65) throw new Error('Nie usłyszałem kliknięć. Podgłośnij multimedia przyciskiem głośności, zdejmij słuchawki i spróbuj w ciszy.')
     localStorage.setItem(CAL_KEY, String(d))
     return d
   } finally { cap.close() }

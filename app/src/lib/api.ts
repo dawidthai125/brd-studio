@@ -95,6 +95,19 @@ export async function signInProvider(provider: 'apple' | 'google') {
   if (DEMO) { const s = load(); s.user = provider === 'apple' ? 'Apple ID' : 'Google'; save(s); changed(); return }
   await nativeSignIn(supabase!, provider)
 }
+// Reset hasła kodem z maila (bez linku – link otwierałby przeglądarkę, nie aplikację).
+export async function sendPasswordReset(email: string) {
+  if (DEMO) return
+  const { error } = await supabase!.auth.resetPasswordForEmail(email.trim())
+  if (error) throw error
+}
+export async function setNewPassword(email: string, code: string, password: string) {
+  if (DEMO) return
+  const v = await supabase!.auth.verifyOtp({ email: email.trim(), token: code.replace(/\s/g, ''), type: 'recovery' })
+  if (v.error) throw v.error
+  const u = await supabase!.auth.updateUser({ password })
+  if (u.error) throw u.error
+}
 export async function signOut() {
   if (DEMO) { const s = load(); s.user = null; save(s); changed(); return }
   await supabase!.auth.signOut()
@@ -200,9 +213,14 @@ export async function createProject(title: string): Promise<Project> {
 }
 export async function updateProject(id: string, patch: Partial<Project>) {
   if (DEMO) { const s = load(); const p = s.projects.find((x) => x.id === id); if (p) Object.assign(p, patch, { updated_at: now() }); save(s); changed(); return }
-  const { error } = await supabase!.from('projects').update(patch).eq('id', id)
+  const { error } = await supabase!.from('projects').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id)
   if (error) throw error
   changed()
+}
+// Nagrania, miksy i mastery są w telefonie – serwer nie wie o zmianie, więc „X min temu” na liście pokazywało czas utworzenia projektu.
+function touchProject(id: string | null) {
+  if (DEMO || !id) return
+  void supabase!.from('projects').update({ updated_at: new Date().toISOString() }).eq('id', id).then(() => changed(), () => {})
 }
 // Bit projektu: z katalogu (catalog_beat_id) albo własny (beat_asset_id) – zawsze jeden z nich.
 export async function setProjectBeat(projectId: string, a: Asset) {
@@ -253,7 +271,7 @@ export async function uploadAsset(blob: Blob, kind: AssetKind, projectId: string
   const ext = ({ "audio/wav": "wav", "audio/x-wav": "wav", "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/aac": "aac", "audio/flac": "flac", "audio/ogg": "ogg" } as Record<string, string>)[blob.type] ?? (blob.type.includes("wav") ? "wav" : blob.type.includes("mp4") ? "m4a" : blob.type.includes("mpeg") ? "mp3" : "webm")
   if (LOCAL_KINDS.includes(kind)) {
     const me = await myId(); if (!me) throw new Error('Zaloguj się ponownie')
-    const a = await localSave(me, blob, kind, projectId, meta, source, ext); changed(); return a
+    const a = await localSave(me, blob, kind, projectId, meta, source, ext); changed(); touchProject(projectId); return a
   }
   return uploadServer(blob, kind, projectId, meta, source, ext)
 }

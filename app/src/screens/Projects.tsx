@@ -6,12 +6,15 @@ import { listProjects, createProject } from '../lib/api'
 import { DemoBanner, TopBar, useData, useToast, errText } from '../components/ui'
 
 function ago(iso: string) {
-  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000)
-  if (m < 1) return 'przed chwilą'
+  const t = new Date(iso), m = Math.floor((Date.now() - t.getTime()) / 60000)
+  if (Number.isNaN(m)) return ''
+  if (m < 1) return 'przed chwilą' // także gdy zegar telefonu spóźnia się względem serwera
   if (m < 60) return `${m} min temu`
-  const h = Math.round(m / 60)
+  const h = Math.floor(m / 60)
   if (h < 24) return `${h} godz. temu`
-  return new Date(iso).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short' })
+  const y = new Date(); y.setDate(y.getDate() - 1)
+  if (t.toDateString() === y.toDateString()) return 'wczoraj'
+  return t.toLocaleDateString('pl-PL', { day: 'numeric', month: 'short' })
 }
 
 export default function Projects() {

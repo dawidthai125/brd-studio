@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Mail } from 'lucide-react'
-import { resendConfirmation, signInEmail, signInProvider, startDemo } from '../lib/api'
+import { resendConfirmation, sendPasswordReset, setNewPassword, signInEmail, signInProvider, startDemo } from '../lib/api'
 import { DEMO } from '../lib/supabase'
 import { APPLE_AVAILABLE, GOOGLE_AVAILABLE, LoginCancelled } from '../lib/social'
 import { errText, useToast } from '../components/ui'
@@ -18,7 +18,9 @@ export default function Login() {
   useEffect(() => {
     if (sessionStorage.getItem('brd-konto-usuniete')) { sessionStorage.removeItem('brd-konto-usuniete'); toast('Konto i wszystkie Twoje dane zostały usunięte.') }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  const [mode, setMode] = useState<'start' | 'email' | 'code'>('start')
+  const [mode, setMode] = useState<'start' | 'email' | 'code' | 'reset'>('start')
+  const [resetSent, setResetSent] = useState(false)
+  const [code, setCode] = useState('')
   const [register, setRegister] = useState(false)
   const [email, setEmail] = useState('')
   const [pass, setPass] = useState('')
@@ -56,6 +58,25 @@ export default function Login() {
           <button className="btn ghost block" disabled={busy} onClick={() => void run(async () => { await resendConfirmation(email); toast('Wysłaliśmy nowy link.') })}>Wyślij link ponownie</button>
           <button className="btn ghost block" onClick={() => setMode('email')}>Wróć</button>
         </div>
+      ) : mode === 'reset' ? (
+        <form className="card" onSubmit={(e) => { e.preventDefault(); void run(async () => {
+          if (!resetSent) { await sendPasswordReset(email); setResetSent(true); toast('Wysłaliśmy kod na e-mail.'); return }
+          await setNewPassword(email, code, pass); toast('Hasło zmienione – jesteś zalogowany.')
+        }) }}>
+          <p style={{ marginTop: 0 }}><b>Nie pamiętam hasła</b></p>
+          {!resetSent ? <>
+            <p className="small muted">Podaj e-mail konta. Wyślemy na niego kod do ustawienia nowego hasła.</p>
+            <label className="field"><span>E-mail</span><input className="input" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+          </> : <>
+            <p className="small muted">Wpisz kod z maila wysłanego na <b>{email}</b> (ważny godzinę, sprawdź też Spam) i nowe hasło.</p>
+            <label className="field"><span>Kod z maila</span><input className="input" inputMode="numeric" autoComplete="one-time-code" required minLength={6} maxLength={12} value={code} onChange={(e) => setCode(e.target.value)} /></label>
+            <label className="field"><span>Nowe hasło</span><input className="input" type="password" autoComplete="new-password" minLength={8} required value={pass} onChange={(e) => setPass(e.target.value)} /></label>
+          </>}
+          <div className="spacer" />
+          <button className="btn primary block" disabled={busy}>{resetSent ? 'Ustaw nowe hasło' : 'Wyślij kod'}</button>
+          {resetSent && <button type="button" className="btn ghost block" disabled={busy} onClick={() => void run(async () => { await sendPasswordReset(email); toast('Wysłaliśmy nowy kod.') })}>Wyślij kod ponownie</button>}
+          <button type="button" className="btn ghost block" onClick={() => { setMode('email'); setResetSent(false); setCode('') }}>Wróć</button>
+        </form>
       ) : (
         <form className="card" onSubmit={(e) => { e.preventDefault(); void run(async () => {
           if (await signInEmail(email, pass, register)) { toast('Konto założone – potwierdź e-mail linkiem z maila.'); setRegister(false); setMode('code') }
@@ -68,6 +89,7 @@ export default function Login() {
           <label className="field"><span>Hasło</span><input className="input" type="password" autoComplete={register ? 'new-password' : 'current-password'} minLength={8} required value={pass} onChange={(e) => setPass(e.target.value)} /></label>
           <div className="spacer" />
           <button className="btn primary block" disabled={busy}>{register ? 'Załóż konto' : 'Zaloguj się'}</button>
+          {!register && <button type="button" className="btn ghost block small" onClick={() => { setPass(''); setResetSent(false); setCode(''); setMode('reset') }}>Nie pamiętam hasła</button>}
           <button type="button" className="btn ghost block" onClick={() => setMode('start')}>Wróć</button>
         </form>
       )}
