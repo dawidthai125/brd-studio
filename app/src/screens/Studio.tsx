@@ -29,6 +29,11 @@ async function download(blob: Blob, name: string, toast: (t: string, err?: boole
   } catch (e) { toast(`Nie udało się zapisać pliku: ${errText(e)}`, true) }
 }
 
+// Eksport miksu i pobranie mastera: od razu do Pobranych/BRD Studio (iOS: Pliki → BRD Studio), jak kopia projektu – bez okna „Udostępnij”.
+async function saveExport(blob: Blob, name: string, toast: (t: string, err?: boolean) => void) {
+  try { toast(`Zapisano: ${await saveToDevice(blob, name)}`) } catch (e) { toast(`Nie udało się zapisać pliku: ${errText(e)}`, true) }
+}
+
 // Kolejny numer podejścia: po usunięciu któregoś nie powtarzaj istniejącej nazwy.
 const nextTakeNo = (takes: Asset[]) =>
   Math.max(takes.length, ...takes.map((t) => Number(/(\d+)$/.exec(String(t.meta.name ?? ''))?.[1] ?? 0))) + 1
@@ -493,7 +498,7 @@ export default function Studio() {
       // bez tego głośny wokal + bit dają w pliku twardy przester (WAV obcina > 0 dBFS)
       const cut = fitPeak(Array.from({ length: mixBuf.numberOfChannels }, (_, i) => mixBuf.getChannelData(i)))
       const file = await toMp3(mixBuf).catch(() => toWav(mixBuf))
-      await download(file, `${project?.title || 'BRD'} - miks.${file.type === 'audio/mpeg' ? 'mp3' : 'wav'}`, toast)
+      await saveExport(file, `${project?.title || 'BRD'} - miks.${file.type === 'audio/mpeg' ? 'mp3' : 'wav'}`, toast)
       if (cut > 0) toast(`Miks był za głośny – ściszyłem cały plik o ${cut.toString().replace('.', ',')} dB, żeby nie było przesteru. Głośność do publikacji ustawi Master.`)
       setMixedOnce(true); localStorage.setItem(mixKey(id) + '-done', '1')
     } catch (e) { toast(errText(e), true) } finally { setBusy(null) }
@@ -737,7 +742,7 @@ export default function Studio() {
             <div className="grow small" style={{ minWidth: 150 }}><div style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{m.meta.lufs != null ? `${String(m.meta.lufs).replace('.', ',')} LUFS · ${String(m.meta.true_peak).replace('.', ',')} dB` : 'Master'}</div>
               <div className="dim">{new Date(m.created_at).toLocaleString('pl-PL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div></div>
             <div className="row" style={{ gap: 4, marginLeft: 'auto' }}>
-            <button className="icon-btn" onClick={async () => { const u = await assetUrl(m); if (u) { const b = await (await fetch(u)).blob(); await download(b, `${project?.title || 'BRD'} - master.${/mpeg|mp3/.test(String(m.meta.mime || b.type)) ? 'mp3' : 'wav'}`, toast) } }} aria-label="Pobierz"><Download size={18} /></button>
+            <button className="icon-btn" onClick={async () => { const u = await assetUrl(m); if (u) { const b = await (await fetch(u)).blob(); await saveExport(b, `${project?.title || 'BRD'} - master.${/mpeg|mp3/.test(String(m.meta.mime || b.type)) ? 'mp3' : 'wav'}`, toast) } }} aria-label="Pobierz"><Download size={18} /></button>
             <button className="icon-btn" onClick={async () => { const u = await assetUrl(m); if (!u) return; try { setClipAudio(await loadBuffer(u, false)); setClipOpen(true) } catch (e) { toast(errText(e), true) } }} aria-label="Klip MP4"><Film size={18} /></button>
             {m.meta.local && !m.meta.cloud_id
               ? <button className="icon-btn" disabled={copying !== null || cloudFull} onClick={() => void saveToCloud(m)} aria-label="Zapisz kopię w chmurze">{copying === m.id ? <Loader2 size={18} className="spin" /> : <CloudUpload size={18} />}</button>
