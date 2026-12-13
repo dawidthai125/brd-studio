@@ -44,8 +44,13 @@ export function initStore(onChange: () => void) {
   })()
 }
 
+// Android (Google Play Billing) rejects a user cancel with code USER_CANCELED and the
+// generic message "Purchase is not purchased"; iOS rejects with "User cancelled".
 function cancelled(e: unknown) {
-  const m = String((e as { message?: string })?.message ?? e).toLowerCase()
+  const err = e as { message?: string; code?: string | number }
+  const code = String(err?.code ?? '').toLowerCase()
+  if (code.includes('cancel')) return true
+  const m = String(err?.message ?? e).toLowerCase()
   return m.includes('cancel') || m.includes('anulow')
 }
 
