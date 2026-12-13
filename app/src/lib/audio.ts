@@ -492,36 +492,55 @@ function highpass(x: Float32Array, sr: number, fc: number): Float32Array {
 export function measureDelay(rec: Float32Array, sr: number, clicks: number[]): number | null {
   // Okno krótsze niż odstęp kliknięć (żeby nie złapać sąsiedniego) i wyraźny odstęp od szumu:
   // przy słabym sygnale lepiej nie podać wyniku niż podać fałszywy.
-  const gap = clicks.length > 1 ? clicks[1] - clicks[0] : 1
+  // Odstępy kliknięć są nierówne (losowe 0–60 ms): artefakty okresowe bufora nie układają się wtedy w stałe „opóźnienie” (B5, #75).
+  let gap = 1; for (let i = 1; i < clicks.length; i++) gap = Math.min(gap, clicks[i] - clicks[i - 1])
   const win = Math.min(0.7, gap - 0.05)
+  // Fizycznie możliwe opóźnienie głośnik → mikrofon: 10–650 ms. Skoki tuż przy zaplanowanym kliknięciu (~0 ms) to artefakt,
+  // nie dźwięk z głośnika – na T65 7 z 8 kliknięć miało takiego kandydata i głosowanie wybierało 0 ms (B5, #75).
+  const dMin = 0.01, dMax = 0.65
   // Obwiednia energii (średnia kwadratów z 1 ms), nie pojedyncze próbki: pojedynczy szczyt szumu nie przekracza progu
   // przy cichym mikrofonie, a przy przesterowanym głośniku (maks. głośność) początek kliknięcia nie „skacze” (B5).
   const L = Math.max(8, Math.round(sr * 0.001))
   const env = new Float32Array(rec.length); let acc = 0
   for (let i = 0; i < rec.length; i++) { acc += rec[i] * rec[i]; if (i >= L) acc -= rec[i - L] * rec[i - L]; env[i] = Math.max(0, acc) / L }
-  // Szum = 90. percentyl obwiedni przed 1. kliknięciem, z pominięciem pierwszych 150 ms, nie maksimum:
-  // na T65 jeden trzask przy starcie mikrofonu podnosił próg dla wszystkich kliknięć i wynik był odrzucany (B5, #74).
+  const p90 = (from: number, to: number) => {
+    const v = Array.from(env.subarray(Math.max(0, from), Math.max(Math.max(0, from), Math.min(rec.length, to)))).sort((x, y) => x - y)
+    return v.length ? v[Math.min(v.length - 1, Math.floor(v.length * 0.9))] : Infinity
+  }
+  // Szum = 90. percentyl obwiedni (nie maksimum: trzask startu mikrofonu, #74) przed 1. kliknięciem, z pominięciem początku,
+  // oraz w ciszy między kliknięciami (po ich wybrzmieniu); bierzemy niższy. Na T65 przy głośności 18/25 przed 1. kliknięciem
+  // trwał dźwięk startu wyjścia i próg był za wysoki (B5, #75).
   const pre = Math.min(rec.length, Math.round((clicks[0] - 0.02) * sr))
-  const s0 = Math.min(Math.max(L, Math.round(0.15 * sr)), Math.max(L, pre - Math.round(0.1 * sr)))
-  const pool = Array.from(env.subarray(s0, Math.max(s0, pre))).sort((x, y) => x - y)
-  const noise = pool.length ? pool[Math.min(pool.length - 1, Math.floor(pool.length * 0.9))] : 0
+  const skip = clicks[0] >= 1 ? 0.5 : 0.15
+  const s0 = Math.min(Math.max(L, Math.round(skip * sr)), Math.max(L, pre - Math.round(0.1 * sr)))
+  const gaps: number[] = []
+  for (let i = 0; i + 1 < clicks.length; i++) {
+    const f = Math.round((clicks[i] + dMax + 0.04) * sr), t = Math.round((clicks[i + 1] - 0.02) * sr)
+    if (t - f >= Math.round(0.03 * sr)) gaps.push(p90(f, t))
+  }
+  gaps.sort((x, y) => x - y)
+  const gapNoise = gaps.length ? gaps[Math.floor(gaps.length / 2)] : Infinity
+  let noise = Math.min(p90(s0, pre), gapNoise); if (!Number.isFinite(noise)) noise = 0
   // Każde kliknięcie daje kilku kandydatów (osobne skoki obwiedni w oknie), nie tylko pierwszy skok:
   // na T65 wcześniejsze skoki szumu brały górę i wynik był odrzucany, choć prawdziwe kliknięcia zgadzały się co do 1 ms (B5).
+  // Kandydat musi mieć co najmniej 30% energii najsilniejszego skoku w oknie: słabe, powtarzalne skoki (artefakty)
+  // dały na T65 fałszywe 100 ms bez ostrzeżenia (B5, #75).
   const cands: number[][] = []
   for (const t of clicks) {
-    const a = Math.round(t * sr), b = Math.min(rec.length, a + Math.round(win * sr))
-    let peak = 0; for (let i = a; i < b; i++) peak = Math.max(peak, env[i])
+    const a = Math.round(t * sr), lo = Math.min(rec.length, a + Math.round(dMin * sr)), b = Math.min(rec.length, a + Math.round(Math.min(win, dMax + 0.02) * sr))
+    let peak = 0; for (let i = lo; i < b; i++) peak = Math.max(peak, env[i])
     const list: number[] = []
     // Progi względem szumu (energia: ×9 ≈ ×3 amplitudy), nie bezwzględne: cichy mikrofon też ma przejść.
     if (peak >= Math.max(1e-8, noise * 9)) {
       const thr = Math.max(noise * 4, peak * 0.1)
-      for (let i = a; i < b; i++) {
+      for (let i = lo; i < b; i++) {
         if (env[i] < thr) continue
         // skok obwiedni: [i, j); początek = pierwsza próbka ≥ 30% jego szczytu (bez wpływu wcześniejszego szumu)
         let j = i, top = 0; while (j < b && env[j] >= thr) top = Math.max(top, env[j++])
         let k = i; while (k < j && env[k] < top * 0.3) k++
         // obwiednia z okna [i-L+1, i] – początek kliknięcia przesunięty o ok. pół okna
-        if (top >= Math.max(1e-8, noise * 9)) list.push((k - a - L / 2) / sr)
+        const d = (k - a - L / 2) / sr
+        if (top >= Math.max(1e-8, noise * 9, peak * 0.3) && d >= dMin && d <= dMax) list.push(d)
         i = j
       }
     }
@@ -551,7 +570,8 @@ export async function calibrateLatency(): Promise<number> {
     await cap.open()
     const c = audioCtx(), sr = c.sampleRate
     const t0 = c.currentTime + 0.3, from = Math.round(t0 * sr)
-    const clicks = Array.from({ length: 8 }, (_, i) => 0.6 + i * 0.8)
+    // 1. kliknięcie po 1 s (wyjście audio zdąży się ustabilizować), odstępy 0,8 s + losowe 0–60 ms (B5, #75)
+    const clicks = Array.from({ length: 8 }, (_, i) => 1.0 + i * 0.8 + (i ? Math.random() * 0.06 : 0))
     cap.start()
     for (const t of clicks) {
       const o = c.createOscillator(); o.frequency.value = 2000
@@ -573,6 +593,8 @@ export async function calibrateLatency(): Promise<number> {
     return d
   } finally { cap.close() }
 }
+// Kod diagnostyczny ostatniej kalibracji, także udanej (do raportów z testów).
+export const calibrationCode = () => `${Math.round(lastCal.noise * 10000)}/${lastCal.found.join(',') || '-'}/${lastCal.hits}`
 export function clearCalibration() { localStorage.removeItem(CAL_KEY) }
 
 export async function renderMix(beat: AudioBuffer | null, vocal: AudioBuffer | null, mix: MixSettings, extras: MixExtra[] = [], range?: { from: number; to: number }): Promise<AudioBuffer> {

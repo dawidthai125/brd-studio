@@ -5,7 +5,7 @@ import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Downloa
 import { getProject, updateProject, deleteProject, listAssets, listCatalog, setProjectBeat, uploadAsset, deleteAsset, assetUrl, limitError, cloudCopy, getCloudLimits, BEAT_GEN, type Asset,
   listTracks, createTrack, updateTrack, deleteTrack, updateAssetMeta, getTrialStatus, trialClaim, getMasterWeek, masterUse, MAIN_TRACK, type Track, type TrackRole } from '../lib/api'
 import { useNotes, LyricsCard, Prompter, BuySlot, countdownSecs, setCountdownSecs, openLyricsOnRec, setOpenLyricsOnRec } from '../components/Lyrics'
-import { Player, Recorder, claimHtmlAudio, releaseHtmlAudio, stopHtmlAudio, removeBleedOn, setRemoveBleed, calibrateLatency, calibratedLatency, clearCalibration, loadBuffer, withTimeout, LOAD_TIMEOUT_MS, vocalAfterChain, DUCK_DB, peaks, renderMix, toWav, fmtTime, defaultMix, bakeVocal, type MixSettings, type MixExtra } from '../lib/audio'
+import { Player, Recorder, claimHtmlAudio, releaseHtmlAudio, stopHtmlAudio, removeBleedOn, setRemoveBleed, calibrateLatency, calibratedLatency, calibrationCode, clearCalibration, loadBuffer, withTimeout, LOAD_TIMEOUT_MS, vocalAfterChain, DUCK_DB, peaks, renderMix, toWav, fmtTime, defaultMix, bakeVocal, type MixSettings, type MixExtra } from '../lib/audio'
 import { compose, estimateBpm, sungRatio, autoStyle, harmonize, STYLES, STYLE_NAMES, type Piece } from '../lib/tracks'
 import { TrackChips, TrackMixer, FragmentPanel, StylePanel, type Fragment } from '../components/Tracks'
 import { master as runMaster } from '../lib/master'
@@ -474,7 +474,7 @@ export default function Studio() {
   const runCal = async () => {
     setCalBusy(true); setCalErr(null)
     // Błąd zostaje w okienku kalibracji (toast znikał, a przy wyciszonym telefonie pomiar kończył się bez widocznej podpowiedzi).
-    try { const d = await calibrateLatency(); setCal(d); toast(`Opóźnienie: ${Math.round(d * 1000)} ms – zapisane`) } catch (e) { setCalErr(errText(e)) } finally { setCalBusy(false) }
+    try { const d = await calibrateLatency(); setCal(d); toast(`Opóźnienie: ${Math.round(d * 1000)} ms – zapisane (kod: ${calibrationCode()})`) } catch (e) { setCalErr(errText(e)) } finally { setCalBusy(false) }
   }
 
   // kopie masterów w chmurze (5 projektów na konto, kolejne za coiny)
