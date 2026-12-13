@@ -88,6 +88,9 @@ function cacheClear() {
 }
 async function cached<T>(name: string, fetch: () => Promise<T>, fallback?: T): Promise<T> {
   if (DEMO) return fetch()
+  // Telefon wie, że nie ma sieci: kopia od razu, bez czekania ~7 s na limit czasu zapytania (B4).
+  // Po powrocie sieci ekrany i tak odświeżają się same (zdarzenie „online”).
+  if (!navigator.onLine) { const c = cacheRead<T>(name); if (c !== undefined) return c }
   try {
     const v = await fetch()
     const k = cacheKey(name); if (k) try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* pełna pamięć – bez kopii */ }
@@ -242,12 +245,14 @@ export async function listProjects(): Promise<Project[]> {
 }
 export async function getProject(id: string): Promise<Project | null> {
   if (DEMO) return load().projects.find((p) => p.id === id) ?? null
+  const fromCache = () => cacheRead<Project>(`project:${id}`) ?? cacheRead<Project[]>('projects')?.find((x) => x.id === id)
+  if (!navigator.onLine) { const p = fromCache(); if (p) return p } // B4: bez czekania na limit czasu
   let res: { data: Project | null; error: unknown }
   try { res = await supabase!.from('projects').select('*').eq('id', id).maybeSingle() } catch (e) { res = { data: null, error: e } }
   if (res.error) {
     // Każdy błąd (brak sieci, przekroczony czas, błąd serwera) to nie „brak projektu”:
     // projekt z ostatniego połączenia, a bez kopii błąd – ekran zostaje przy poprzednich danych (B6).
-    const p = cacheRead<Project>(`project:${id}`) ?? cacheRead<Project[]>('projects')?.find((x) => x.id === id)
+    const p = fromCache()
     if (p) return p
     throw isOffline(res.error) ? new OfflineError() : res.error
   }
