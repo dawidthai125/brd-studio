@@ -60,7 +60,9 @@ function tokenIssuer(jwt: string): string | null {
 }
 // Najniższa wspierana wersja (numer budowy) z tabeli app_versions – starsza wersja pokazuje ekran „Zaktualizuj”.
 export async function updateRequired(platform: string, build: number): Promise<boolean> {
-  if (DEMO || !build) return false
+  // Bez sieci nie pytaj serwera: zapytanie ponawiało się 4 razy (1 + 2 + 4 s) i przez ~7 s był tylko ekran z logo (B4, T65).
+  // Po powrocie sieci zdarzenie „online” i tak sprawdza bramkę ponownie.
+  if (DEMO || !build || !navigator.onLine) return false
   const { data, error } = await supabase!.from('app_versions').select('min_build').eq('platform', platform).maybeSingle()
   return !error && !!data && build < (data.min_build as number)
 }
