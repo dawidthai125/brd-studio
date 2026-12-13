@@ -16,7 +16,7 @@ import { exportProject } from '../lib/backup'
 import { toMp3 } from '../lib/mp3'
 import { ClipSheet } from '../components/Clip'
 import { brdTune, estimateKey, keyId, keyName, parseKey, NOTES, type Key } from '../lib/tune'
-import { Sheet, Switch, TopBar, Wave, useData, useToast, errText, ask, askText } from '../components/ui'
+import { Sheet, Switch, TopBar, Wave, useData, useToast, errText, ask, askText, OfflineBanner } from '../components/ui'
 import { BeatRow, beatName, beatInfo, pickAndUploadBeat, BEAT_ACCEPT } from './Beats'
 
 const mixKey = (id: string) => `brd-mix-${id}`
@@ -618,6 +618,7 @@ export default function Studio() {
   return (
     <div className="screen no-tabs">
       <TopBar title={project?.title ?? ''} back backTo="/" onBack={recState !== 'idle' ? leaveDuringRec : undefined} right={<button className="icon-btn" onClick={() => setMenuOpen(true)} aria-label="Więcej"><MoreHorizontal size={20} /></button>} />
+      <OfflineBanner />
       <div className="steps">
         {['Bit', 'Nagraj', 'Miks', 'Master'].map((s, i) => <div key={s} className={'step ' + stepCls(i)}><div className="bar" />{s}</div>)}
       </div>

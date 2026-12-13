@@ -46,7 +46,8 @@ function App() {
     }
     void check()
     const a = onAuth(check), b = onChange(check)
-    const online = () => void check()
+    // po powrocie sieci odśwież wszystkie ekrany (useData) i bramkę – dane z pamięci zastąpią świeże
+    const online = () => changed()
     window.addEventListener('online', online)
     return () => { a(); b(); window.removeEventListener('online', online) }
   }, [])

@@ -140,7 +140,23 @@ export function TopBar({ title, back, backTo, right, onBack }: { title: string; 
 }
 
 export function DemoBanner() {
-  return DEMO ? <div className="demo-banner">Tryb demo – dane tylko na tym urządzeniu, {BEAT_GEN ? 'płatności i generowanie symulowane.' : 'płatności symulowane.'}</div> : null
+  return <>
+    <OfflineBanner />
+    {DEMO && <div className="demo-banner">Tryb demo – dane tylko na tym urządzeniu, {BEAT_GEN ? 'płatności i generowanie symulowane.' : 'płatności symulowane.'}</div>}
+  </>
+}
+// Bez internetu: ekrany pokazują dane z ostatniego połączenia; po powrocie sieci App odświeża je sam.
+export function useOnline() {
+  const [on, setOn] = useState(() => navigator.onLine)
+  useEffect(() => {
+    const up = () => setOn(true), down = () => setOn(false)
+    window.addEventListener('online', up); window.addEventListener('offline', down)
+    return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down) }
+  }, [])
+  return on
+}
+export function OfflineBanner() {
+  return useOnline() ? null : <div className="demo-banner">Brak internetu – widzisz dane z ostatniego połączenia. Nagrania w telefonie działają, zakupy i chmura wrócą z siecią.</div>
 }
 
 export function Switch({ on, onChange: set, disabled }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {

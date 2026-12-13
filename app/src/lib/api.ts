@@ -44,15 +44,15 @@ export async function currentUser(): Promise<{ id: string; email: string | null 
   if (!fromThisServer(tokenIssuer(s.session.access_token))) {
     // Sesja z poprzedniego serwera: nowy serwer wyda token na podstawie refresh tokenu.
     const r = await supabase!.auth.refreshSession()
-    if (r.error && isOffline(r.error)) return { id: s.session.user.id, email: s.session.user.email ?? null }
+    if (r.error && isOffline(r.error)) { rememberUid(s.session.user.id); return { id: s.session.user.id, email: s.session.user.email ?? null } }
     if (!r.data.session) { await supabase!.auth.signOut({ scope: 'local' }); return null }
     s = { session: r.data.session }
   }
   const { data, error } = await supabase!.auth.getUser()
-  if (data.user) return { id: data.user.id, email: data.user.email ?? null }
+  if (data.user) { rememberUid(data.user.id); return { id: data.user.id, email: data.user.email ?? null } }
   // Bez internetu getUser() nie dojdzie do serwera – nie wylogowuj, zostań przy zapisanej sesji
   // (serwer i tak sprawdza token przy każdym zapytaniu).
-  if (error && isOffline(error)) return { id: s.session.user.id, email: s.session.user.email ?? null }
+  if (error && isOffline(error)) { rememberUid(s.session.user.id); return { id: s.session.user.id, email: s.session.user.email ?? null } }
   return null
 }
 function tokenIssuer(jwt: string): string | null {
@@ -69,6 +69,36 @@ export const isOffline = (e: unknown) => {
   return !navigator.onLine || x.name === 'AuthRetryableFetchError' || /failed to fetch|network|load failed/i.test(x.message ?? '')
 }
 export class OfflineError extends Error { constructor() { super('Brak połączenia z internetem') } }
+
+// ---------- dane z ostatniego połączenia (tryb bez internetu) ----------
+// Bez sieci ekrany pokazują to, co serwer zwrócił ostatnio (projekty, konto, monety, katalog), zamiast pustego konta.
+// Klucze per konto; czyszczone przy wylogowaniu i usunięciu konta.
+const CACHE = 'brd-cache-v1:'
+const LAST_UID = 'brd-cache-uid'
+const rememberUid = (id: string) => { try { localStorage.setItem(LAST_UID, id) } catch { /* pełna pamięć */ } }
+const cacheKey = (name: string) => { const u = localStorage.getItem(LAST_UID); return u ? `${CACHE}${u}:${name}` : null }
+function cacheRead<T>(name: string): T | undefined {
+  const k = cacheKey(name); const raw = k ? localStorage.getItem(k) : null
+  if (!raw) return undefined
+  try { return JSON.parse(raw) as T } catch { return undefined }
+}
+function cacheClear() {
+  Object.keys(localStorage).filter((k) => k.startsWith(CACHE)).forEach((k) => localStorage.removeItem(k))
+  localStorage.removeItem(LAST_UID)
+}
+async function cached<T>(name: string, fetch: () => Promise<T>, fallback?: T): Promise<T> {
+  if (DEMO) return fetch()
+  try {
+    const v = await fetch()
+    const k = cacheKey(name); if (k) try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* pełna pamięć – bez kopii */ }
+    return v
+  } catch (e) {
+    if (!isOffline(e)) throw e
+    const c = cacheRead<T>(name); if (c !== undefined) return c
+    if (fallback !== undefined) return fallback
+    throw new OfflineError()
+  }
+}
 export function onAuth(fn: () => void) {
   if (DEMO) return onChange(fn)
   // Wywołanie odroczone: supabase-js czeka na callback w trakcie odświeżania tokenu (TOKEN_REFRESHED), zanim zwolni
@@ -111,6 +141,7 @@ export async function setNewPassword(email: string, code: string, password: stri
 export async function signOut() {
   if (DEMO) { const s = load(); s.user = null; save(s); changed(); return }
   await supabase!.auth.signOut()
+  cacheClear()
 }
 export async function deleteAccount() {
   if (DEMO) { localStorage.removeItem(LS); blobs.clear(); changed(); return }
@@ -127,6 +158,7 @@ export async function deleteAccount() {
   // Komunikat pokaże ekran startowy (po wylogowaniu Konto znika razem z powiadomieniami).
   // Tylko tutaj – zwykłe „Wyloguj” nie może mówić, że konto usunięto.
   sessionStorage.setItem('brd-konto-usuniete', '1')
+  cacheClear()
   await supabase!.auth.signOut()
 }
 export async function startDemo() { const s = load(); s.user = 'demo@brd.studio'; save(s); changed() }
@@ -134,9 +166,12 @@ export async function startDemo() { const s = load(); s.user = 'demo@brd.studio'
 // ---------- subskrypcja i monety ----------
 export async function getSubscription(): Promise<Subscription> {
   if (DEMO) return load().sub
-  const { data, error } = await supabase!.from('subscriptions').select('status, trial_ends_at, current_period_end, auto_renew, plan').order('updated_at', { ascending: false }).limit(1)
-  if (error && isOffline(error)) throw new OfflineError()
-  const r = data?.[0]
+  // Bez sieci: ostatni znany stan subskrypcji (ważność i tak liczona od daty „until”); bez kopii – ekran „Brak internetu”.
+  const r = await cached('sub', async () => {
+    const { data, error } = await supabase!.from('subscriptions').select('status, trial_ends_at, current_period_end, auto_renew, plan').order('updated_at', { ascending: false }).limit(1)
+    if (error && isOffline(error)) throw error
+    return data?.[0] ?? null
+  })
   if (!r) return { active: false, status: 'none', until: null }
   const until = r.current_period_end ?? r.trial_ends_at
   const active = ['trial', 'active', 'grace'].includes(r.status) && !!until && new Date(until) > new Date()
@@ -163,16 +198,22 @@ export async function demoFirstPayment() {
 export async function getBalance(): Promise<number> {
   if (DEMO) return load().balance
   // coins_sync dopisuje należne miesięczne monety planu rocznego
-  const { data, error } = await supabase!.rpc('coins_sync')
-  if (!error && data) return Number((data as { balance?: number }).balance ?? 0)
-  const { data: w } = await supabase!.from('wallets').select('balance').maybeSingle()
-  return w?.balance ?? 0
+  return cached('balance', async () => {
+    const { data, error } = await supabase!.rpc('coins_sync')
+    if (!error && data) return Number((data as { balance?: number }).balance ?? 0)
+    const { data: w, error: e2 } = await supabase!.from('wallets').select('balance').maybeSingle()
+    if (e2 && isOffline(e2)) throw e2
+    return Number(w?.balance ?? 0)
+  })
 }
 const demoMult = () => (load().sub.status === 'active' && load().sub.plan === 'yearly' ? 2 : 1)
 export async function getLedger(): Promise<LedgerRow[]> {
   if (DEMO) return load().ledger.slice(0, 30)
-  const { data } = await supabase!.from('coin_ledger').select('id, delta, reason, created_at').order('created_at', { ascending: false }).limit(30)
-  return data ?? []
+  return cached('ledger', async () => {
+    const { data, error } = await supabase!.from('coin_ledger').select('id, delta, reason, created_at').order('created_at', { ascending: false }).limit(30)
+    if (error && isOffline(error)) throw error
+    return data ?? []
+  }, [])
 }
 export async function getPacks(): Promise<CoinPack[]> {
   const fallback = [{ product_id: 'brd_coins_10', coins: 10, price_pln: 14.99 }, { product_id: 'brd_coins_50', coins: 50, price_pln: 39.99 }]
@@ -193,13 +234,21 @@ export async function buyPack(p: CoinPack) {
 // ---------- projekty ----------
 export async function listProjects(): Promise<Project[]> {
   if (DEMO) return load().projects.sort((a, b) => b.updated_at.localeCompare(a.updated_at))
-  const { data, error } = await supabase!.from('projects').select('*').order('updated_at', { ascending: false })
-  if (error) throw error
-  return data
+  return cached('projects', async () => {
+    const { data, error } = await supabase!.from('projects').select('*').order('updated_at', { ascending: false })
+    if (error) throw error
+    return data as Project[]
+  })
 }
 export async function getProject(id: string): Promise<Project | null> {
   if (DEMO) return load().projects.find((p) => p.id === id) ?? null
-  const { data } = await supabase!.from('projects').select('*').eq('id', id).maybeSingle()
+  const { data, error } = await supabase!.from('projects').select('*').eq('id', id).maybeSingle()
+  if (error && isOffline(error)) {
+    // bez sieci: projekt z ostatniej listy projektów (nie „Nie ma takiego projektu”)
+    const p = cacheRead<Project[]>('projects')?.find((x) => x.id === id)
+    if (p) return p
+    throw new OfflineError()
+  }
   return data
 }
 export async function createProject(title: string): Promise<Project> {
@@ -260,12 +309,15 @@ async function listServerAssets(filter: { projectId?: string; kind?: AssetKind }
       .filter((a) => blobs.has(a.storage_path) || a.meta.demo)
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
   }
-  let q = supabase!.from('assets').select('*').order('created_at', { ascending: false })
-  if (filter.projectId) q = q.eq('project_id', filter.projectId)
-  if (filter.kind) q = q.eq('kind', filter.kind)
-  const { data, error } = await q
-  if (error) throw error
-  return data
+  // bez sieci i bez kopii: pusta lista z serwera, żeby nagrania z telefonu dalej były widoczne
+  return cached(`assets:${filter.projectId ?? ''}:${filter.kind ?? ''}`, async () => {
+    let q = supabase!.from('assets').select('*').order('created_at', { ascending: false })
+    if (filter.projectId) q = q.eq('project_id', filter.projectId)
+    if (filter.kind) q = q.eq('kind', filter.kind)
+    const { data, error } = await q
+    if (error) throw error
+    return data as Asset[]
+  }, [])
 }
 export async function uploadAsset(blob: Blob, kind: AssetKind, projectId: string | null, meta: Record<string, unknown>, source: 'upload' | 'record' | 'render' = 'upload'): Promise<Asset> {
   const ext = ({ "audio/wav": "wav", "audio/x-wav": "wav", "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/aac": "aac", "audio/flac": "flac", "audio/ogg": "ogg" } as Record<string, string>)[blob.type] ?? (blob.type.includes("wav") ? "wav" : blob.type.includes("mp4") ? "m4a" : blob.type.includes("mpeg") ? "mp3" : "webm")
@@ -300,8 +352,11 @@ export async function listCatalog(): Promise<Asset[]> {
     return DEMO_CATALOG.map(([name, style, bpm, key, minor], i) => ({ id: `demo-cat-${i}`, project_id: null, kind: 'beat', source: 'catalog',
       storage_path: `catalog:demo/${i}`, duration_s: 32, meta: { name, style, bpm, key, minor, demo: true }, created_at: now() }))
   }
-  const { data, error } = await supabase!.from('catalog_beats').select('*').order('sort')
-  if (error) throw error
+  const data = await cached('catalog', async () => {
+    const { data, error } = await supabase!.from('catalog_beats').select('*').order('sort')
+    if (error) throw error
+    return data
+  })
   return data.map((c) => ({ id: c.id, project_id: null, kind: 'beat' as const, source: 'catalog', storage_path: 'catalog:' + c.storage_path,
     duration_s: c.duration_s == null ? null : Number(c.duration_s), meta: { name: c.title, style: c.style, bpm: c.bpm == null ? null : Number(c.bpm), key: c.musical_key, provider: c.provider }, created_at: c.created_at }))
 }
@@ -448,9 +503,11 @@ export async function buyProjectSlot(projectId: string, kind: SlotKind): Promise
 
 export async function listNotes(projectId: string): Promise<Note[]> {
   if (DEMO) return demoNotes().filter((n) => n.project_id === projectId).sort((a, b) => a.created_at.localeCompare(b.created_at))
-  const { data, error } = await supabase!.from('project_notes').select('id, project_id, title, body, created_at, updated_at').eq('project_id', projectId).order('created_at')
-  if (error) throw error
-  return data
+  return cached(`notes:${projectId}`, async () => {
+    const { data, error } = await supabase!.from('project_notes').select('id, project_id, title, body, created_at, updated_at').eq('project_id', projectId).order('created_at')
+    if (error) throw error
+    return data as Note[]
+  })
 }
 export async function createNote(projectId: string, title: string): Promise<Note> {
   if (DEMO) {
@@ -569,9 +626,11 @@ const demoTracks = (): Track[] => { try { return JSON.parse(localStorage.getItem
 const demoExtraTracks = () => Number(localStorage.getItem('brd-demo-tracks-extra') || 0)
 export async function listTracks(projectId: string): Promise<Track[]> {
   if (DEMO) return demoTracks().filter((t) => t.project_id === projectId)
-  const { data, error } = await supabase!.from('project_tracks').select('id, project_id, name, role, gain, pan, muted, created_at').eq('project_id', projectId).order('created_at')
-  if (error) throw error
-  return data as Track[]
+  return cached(`tracks:${projectId}`, async () => {
+    const { data, error } = await supabase!.from('project_tracks').select('id, project_id, name, role, gain, pan, muted, created_at').eq('project_id', projectId).order('created_at')
+    if (error) throw error
+    return data as Track[]
+  })
 }
 export async function createTrack(projectId: string, role: TrackRole): Promise<Track> {
   const d = ROLE_DEFAULTS[role]
