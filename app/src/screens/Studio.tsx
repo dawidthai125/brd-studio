@@ -450,6 +450,21 @@ export default function Studio() {
     } catch (e) { toast(errText(e), true) } finally { rec.current?.close(); rec.current = null; setRecState('idle'); setRecT(0); setLevel(0); setTooLoud(false); leftApp.current = false }
   }
 
+  // Wstecz w trakcie nagrywania: najpierw zapisz podejście (jak przy wyjściu do tła), potem wyjdź z projektu.
+  // Wcześniej odmontowanie Studia zamykało mikrofon bez zapisu i nagranie znikało bez słowa.
+  const leaveAfterRec = useRef(false)
+  const leaveDuringRec = () => {
+    leaveAfterRec.current = true
+    if (recState === 'count') cancelCount()
+    else if (recState === 'on') void stopRec()
+  }
+  useEffect(() => {
+    if (recState !== 'idle' || !leaveAfterRec.current) return
+    leaveAfterRec.current = false
+    // nieudany zapis zostaje w projekcie (przycisk „Zapisz ponownie”) – nie wychodzimy
+    if (!pending) nav('/', { replace: true })
+  }, [recState, pending]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // kalibracja opóźnienia (głośnik → mikrofon)
   const [calOpen, setCalOpen] = useState(false)
   const [cal, setCal] = useState<number | null>(calibratedLatency)
@@ -602,7 +617,7 @@ export default function Studio() {
 
   return (
     <div className="screen no-tabs">
-      <TopBar title={project?.title ?? ''} back backTo="/" right={<button className="icon-btn" onClick={() => setMenuOpen(true)} aria-label="Więcej"><MoreHorizontal size={20} /></button>} />
+      <TopBar title={project?.title ?? ''} back backTo="/" onBack={recState !== 'idle' ? leaveDuringRec : undefined} right={<button className="icon-btn" onClick={() => setMenuOpen(true)} aria-label="Więcej"><MoreHorizontal size={20} /></button>} />
       <div className="steps">
         {['Bit', 'Nagraj', 'Miks', 'Master'].map((s, i) => <div key={s} className={'step ' + stepCls(i)}><div className="bar" />{s}</div>)}
       </div>

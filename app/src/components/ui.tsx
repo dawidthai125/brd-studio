@@ -127,11 +127,12 @@ export function CoinChip() {
   )
 }
 
-export function TopBar({ title, back, backTo, right }: { title: string; back?: boolean; backTo?: string; right?: ReactNode }) {
+// onBack: ekran sam obsługuje „Wstecz” (np. trwa nagrywanie); systemowy Wstecz na Androidzie też trafia tutaj (data-guard).
+export function TopBar({ title, back, backTo, right, onBack }: { title: string; back?: boolean; backTo?: string; right?: ReactNode; onBack?: () => void }) {
   const nav = useNavigate()
   return (
     <div className="topbar">
-      {back && <button className="back" onClick={() => (backTo ? nav(backTo, { replace: true }) : nav(-1))} aria-label="Wstecz"><ChevronLeft size={22} /></button>}
+      {back && <button className="back" data-guard={onBack ? '1' : undefined} onClick={() => (onBack ? onBack() : backTo ? nav(backTo, { replace: true }) : nav(-1))} aria-label="Wstecz"><ChevronLeft size={22} /></button>}
       {back ? <div className="title-sm">{title}</div> : <h1>{title}</h1>}
       {right ?? <CoinChip />}
     </div>

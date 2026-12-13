@@ -23,12 +23,15 @@ export function BackButton() {
       // 2. Notatnik na pełnym ekranie – zwiń go.
       const prompter = document.querySelector<HTMLButtonElement>('.prompter button[aria-label="Zwiń notatnik"]')
       if (prompter) { prompter.click(); return }
-      // 3. Ekran główny – schowaj aplikację (bez zamykania, stan zostaje).
+      // 3. Ekran z własną obsługą „Wstecz” (np. trwa nagrywanie) – ta sama droga co strzałka w nagłówku.
+      const guard = document.querySelector<HTMLButtonElement>('.topbar .back[data-guard]')
+      if (guard) { guard.click(); return }
+      // 4. Ekran główny – schowaj aplikację (bez zamykania, stan zostaje).
       const p = pathRef.current
       if (p === '/') { void App.minimizeApp(); return }
-      // 4. Inna zakładka – wróć do Projektów.
+      // 5. Inna zakładka – wróć do Projektów.
       if (TABS.includes(p)) { nav('/', { replace: true }); return }
-      // 5. Projekt, regulamin itp. – poprzedni ekran albo Projekty.
+      // 6. Projekt, regulamin itp. – poprzedni ekran albo Projekty.
       const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
       if (idx > 0) nav(-1); else nav('/', { replace: true })
     })
