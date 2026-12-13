@@ -499,8 +499,12 @@ export function measureDelay(rec: Float32Array, sr: number, clicks: number[]): n
   const L = Math.max(8, Math.round(sr * 0.001))
   const env = new Float32Array(rec.length); let acc = 0
   for (let i = 0; i < rec.length; i++) { acc += rec[i] * rec[i]; if (i >= L) acc -= rec[i - L] * rec[i - L]; env[i] = Math.max(0, acc) / L }
-  let noise = 0; const pre = Math.min(rec.length, Math.round(clicks[0] * sr))
-  for (let i = L; i < pre; i++) noise = Math.max(noise, env[i])
+  // Szum = 90. percentyl obwiedni przed 1. kliknięciem, z pominięciem pierwszych 150 ms, nie maksimum:
+  // na T65 jeden trzask przy starcie mikrofonu podnosił próg dla wszystkich kliknięć i wynik był odrzucany (B5, #74).
+  const pre = Math.min(rec.length, Math.round((clicks[0] - 0.02) * sr))
+  const s0 = Math.min(Math.max(L, Math.round(0.15 * sr)), Math.max(L, pre - Math.round(0.1 * sr)))
+  const pool = Array.from(env.subarray(s0, Math.max(s0, pre))).sort((x, y) => x - y)
+  const noise = pool.length ? pool[Math.min(pool.length - 1, Math.floor(pool.length * 0.9))] : 0
   // Każde kliknięcie daje kilku kandydatów (osobne skoki obwiedni w oknie), nie tylko pierwszy skok:
   // na T65 wcześniejsze skoki szumu brały górę i wynik był odrzucany, choć prawdziwe kliknięcia zgadzały się co do 1 ms (B5).
   const cands: number[][] = []
