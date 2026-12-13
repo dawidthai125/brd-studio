@@ -480,6 +480,14 @@ export class Recorder {
   close() { this.stopSources(); this.cap.close() }
 }
 
+// Filtr górnoprzepustowy 1. rzędu (bez przesunięcia fazy istotnego dla 2 kHz przy pomiarze z dokładnością ~1 ms).
+function highpass(x: Float32Array, sr: number, fc: number): Float32Array {
+  const rc = 1 / (2 * Math.PI * fc), a = rc / (rc + 1 / sr)
+  const y = new Float32Array(x.length); let px = 0, py = 0
+  for (let i = 0; i < x.length; i++) { py = a * (py + x[i] - px); px = x[i]; y[i] = py }
+  return y
+}
+
 // Kalibracja: kliknięcia z głośnika → mikrofon. Mierzy pełne opóźnienie (wyjście + wejście).
 export function measureDelay(rec: Float32Array, sr: number, clicks: number[]): number | null {
   // Okno krótsze niż odstęp kliknięć (żeby nie złapać sąsiedniego) i wyraźny odstęp od szumu:
@@ -492,7 +500,8 @@ export function measureDelay(rec: Float32Array, sr: number, clicks: number[]): n
   for (const t of clicks) {
     const a = Math.round(t * sr), b = Math.min(rec.length, a + Math.round(win * sr))
     let peak = 0; for (let i = a; i < b; i++) peak = Math.max(peak, Math.abs(rec[i]))
-    if (peak < Math.max(0.02, noise * 6)) continue
+    // Próg względem szumu, nie bezwzględny: cichy mikrofon (np. tablety bez wzmocnienia, AGC wyłączone) też ma przejść.
+    if (peak < Math.max(0.002, noise * 6)) continue
     const thr = Math.max(noise * 4, peak * 0.4)
     for (let i = a; i < b; i++) if (Math.abs(rec[i]) >= thr) { found.push((i - a) / sr); break }
   }
@@ -514,13 +523,13 @@ export async function calibrateLatency(): Promise<number> {
     cap.start()
     for (const t of clicks) {
       const o = c.createOscillator(); o.frequency.value = 2000
-      const g = c.createGain(); g.gain.setValueAtTime(0, t0 + t); g.gain.linearRampToValueAtTime(0.9, t0 + t + 0.0005); g.gain.exponentialRampToValueAtTime(0.001, t0 + t + 0.02)
+      const g = c.createGain(); g.gain.setValueAtTime(0, t0 + t); g.gain.linearRampToValueAtTime(1, t0 + t + 0.0005); g.gain.exponentialRampToValueAtTime(0.001, t0 + t + 0.02)
       o.connect(g).connect(c.destination); o.start(t0 + t); o.stop(t0 + t + 0.03)
     }
     await new Promise((r) => setTimeout(r, (0.3 + clicks[clicks.length - 1] + 0.7) * 1000))
-    const rec = await cap.stop(from)
+    const rec = highpass(await cap.stop(from), sr, 700) // bez buczenia i przesunięcia DC: kliknięcia 2 kHz wyraźniej nad szumem
     let peak = 0; for (let i = 0; i < rec.length; i++) peak = Math.max(peak, Math.abs(rec[i]))
-    if (peak < 0.01) throw new Error('Mikrofon nic nie słyszy. Podgłośnij multimedia (przyciskiem głośności) i sprawdź dostęp do mikrofonu.')
+    if (peak < 0.0005) throw new Error('Mikrofon nic nie słyszy. Podgłośnij multimedia (przyciskiem głośności) i sprawdź dostęp do mikrofonu.')
     const d = measureDelay(rec, sr, clicks)
     if (d === null || d < 0.01 || d > 0.65) throw new Error('Nie usłyszałem kliknięć. Podgłośnij multimedia przyciskiem głośności, zdejmij słuchawki i spróbuj w ciszy.')
     localStorage.setItem(CAL_KEY, String(d))
