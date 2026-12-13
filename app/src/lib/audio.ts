@@ -501,26 +501,45 @@ export function measureDelay(rec: Float32Array, sr: number, clicks: number[]): n
   for (let i = 0; i < rec.length; i++) { acc += rec[i] * rec[i]; if (i >= L) acc -= rec[i - L] * rec[i - L]; env[i] = Math.max(0, acc) / L }
   let noise = 0; const pre = Math.min(rec.length, Math.round(clicks[0] * sr))
   for (let i = L; i < pre; i++) noise = Math.max(noise, env[i])
-  const found: number[] = []
+  // Każde kliknięcie daje kilku kandydatów (osobne skoki obwiedni w oknie), nie tylko pierwszy skok:
+  // na T65 wcześniejsze skoki szumu brały górę i wynik był odrzucany, choć prawdziwe kliknięcia zgadzały się co do 1 ms (B5).
+  const cands: number[][] = []
   for (const t of clicks) {
     const a = Math.round(t * sr), b = Math.min(rec.length, a + Math.round(win * sr))
     let peak = 0; for (let i = a; i < b; i++) peak = Math.max(peak, env[i])
+    const list: number[] = []
     // Progi względem szumu (energia: ×9 ≈ ×3 amplitudy), nie bezwzględne: cichy mikrofon też ma przejść.
-    if (peak < Math.max(1e-8, noise * 9)) continue
-    const thr = Math.max(noise * 4, peak * 0.1)
-    // obwiednia z okna [i-L+1, i] – początek kliknięcia przesunięty o ok. pół okna
-    for (let i = a; i < b; i++) if (env[i] >= thr) { found.push((i - a - L / 2) / sr); break }
+    if (peak >= Math.max(1e-8, noise * 9)) {
+      const thr = Math.max(noise * 4, peak * 0.1)
+      for (let i = a; i < b; i++) {
+        if (env[i] < thr) continue
+        // skok obwiedni: [i, j); początek = pierwsza próbka ≥ 30% jego szczytu (bez wpływu wcześniejszego szumu)
+        let j = i, top = 0; while (j < b && env[j] >= thr) top = Math.max(top, env[j++])
+        let k = i; while (k < j && env[k] < top * 0.3) k++
+        // obwiednia z okna [i-L+1, i] – początek kliknięcia przesunięty o ok. pół okna
+        if (top >= Math.max(1e-8, noise * 9)) list.push((k - a - L / 2) / sr)
+        i = j
+      }
+    }
+    cands.push(list)
   }
-  lastCal = { noise: Math.sqrt(noise), found: found.map((v) => Math.round(v * 1000)) }
-  if (found.length < Math.max(5, Math.ceil(clicks.length * 0.6))) return null
-  found.sort((x, y) => x - y)
-  const med = found[found.length >> 1]
-  const close = found.filter((v) => Math.abs(v - med) < 0.004)
-  if (close.length < Math.ceil(found.length * 0.7)) return null
-  return close.reduce((x, y) => x + y, 0) / close.length
+  // Głosowanie: opóźnienie, przy którym najwięcej kliknięć ma kandydata w ±4 ms (szum jest losowy, kliknięcia nie).
+  let best: number[] = []
+  for (const c of cands.flat()) {
+    const hits: number[] = []
+    for (const list of cands) {
+      let h = NaN; for (const v of list) if (Math.abs(v - c) <= 0.004 && !(Math.abs(v - c) >= Math.abs(h - c))) h = v
+      if (!Number.isNaN(h)) hits.push(h)
+    }
+    const m = hits.reduce((x, y) => x + y, 0) / (hits.length || 1), bm = best.reduce((x, y) => x + y, 0) / (best.length || 1)
+    if (hits.length > best.length || (hits.length === best.length && m < bm)) best = hits // remis: wcześniejsze (dźwięk bezpośredni, nie odbicie)
+  }
+  lastCal = { noise: Math.sqrt(noise), found: cands.map((l) => l.length ? Math.round(l[0] * 1000) : -1).filter((v) => v >= 0), hits: best.length }
+  if (best.length < Math.max(4, Math.ceil(clicks.length / 2))) return null
+  return best.reduce((x, y) => x + y, 0) / best.length
 }
 // Diagnostyka ostatniej kalibracji (w komunikacie błędu, do raportów z testów).
-let lastCal: { noise: number; found: number[] } = { noise: 0, found: [] }
+let lastCal: { noise: number; found: number[]; hits: number } = { noise: 0, found: [], hits: 0 }
 
 export async function calibrateLatency(): Promise<number> {
   const cap = new Capture()
@@ -541,7 +560,7 @@ export async function calibrateLatency(): Promise<number> {
     if (peak < 0.0005) throw new Error('Mikrofon nic nie słyszy. Podgłośnij multimedia (przyciskiem głośności) i sprawdź dostęp do mikrofonu.')
     const d = measureDelay(rec, sr, clicks)
     if (d === null || d < 0.01 || d > 0.65) {
-      const diag = ` (kod: ${Math.round(peak * 1000)}/${Math.round(lastCal.noise * 10000)}/${lastCal.found.join(',') || '-'})`
+      const diag = ` (kod: ${Math.round(peak * 1000)}/${Math.round(lastCal.noise * 10000)}/${lastCal.found.join(',') || '-'}/${lastCal.hits})`
       // Głośny sygnał, a wynik niespójny: rada „podgłośnij” nie pomoże (B5, maks. głośność na T65).
       if (peak > 0.3) throw new Error('Kliknięcia są za głośne albo odbijają się w pomieszczeniu. Ścisz multimedia o kilka kroków i spróbuj ponownie.' + diag)
       throw new Error('Nie usłyszałem kliknięć. Podgłośnij multimedia przyciskiem głośności, zdejmij słuchawki i spróbuj w ciszy.' + diag)
