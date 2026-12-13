@@ -242,14 +242,18 @@ export async function listProjects(): Promise<Project[]> {
 }
 export async function getProject(id: string): Promise<Project | null> {
   if (DEMO) return load().projects.find((p) => p.id === id) ?? null
-  const { data, error } = await supabase!.from('projects').select('*').eq('id', id).maybeSingle()
-  if (error && isOffline(error)) {
-    // bez sieci: projekt z ostatniej listy projektów (nie „Nie ma takiego projektu”)
-    const p = cacheRead<Project[]>('projects')?.find((x) => x.id === id)
+  let res: { data: Project | null; error: unknown }
+  try { res = await supabase!.from('projects').select('*').eq('id', id).maybeSingle() } catch (e) { res = { data: null, error: e } }
+  if (res.error) {
+    // Każdy błąd (brak sieci, przekroczony czas, błąd serwera) to nie „brak projektu”:
+    // projekt z ostatniego połączenia, a bez kopii błąd – ekran zostaje przy poprzednich danych (B6).
+    const p = cacheRead<Project>(`project:${id}`) ?? cacheRead<Project[]>('projects')?.find((x) => x.id === id)
     if (p) return p
-    throw new OfflineError()
+    throw isOffline(res.error) ? new OfflineError() : res.error
   }
-  return data
+  const k = cacheKey(`project:${id}`)
+  if (k) try { if (res.data) localStorage.setItem(k, JSON.stringify(res.data)); else localStorage.removeItem(k) } catch { /* pełna pamięć */ }
+  return res.data
 }
 export async function createProject(title: string): Promise<Project> {
   if (DEMO) {

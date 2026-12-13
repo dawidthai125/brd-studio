@@ -521,6 +521,8 @@ export default function Studio() {
   const [masterStep, setMasterStep] = useState('')
   const master = async () => {
     if (beatPending) { toast(beatErr ? 'Bit się nie wczytał – naciśnij „Spróbuj ponownie” przy bicie' : 'Poczekaj, aż bit się wczyta', true); return }
+    // master zużywa limit na serwerze: bez sieci od razu komunikat, zamiast ~35 s liczenia na próżno (B7)
+    if (!navigator.onLine) { toast('Do zrobienia mastera potrzebny jest internet. Połącz się i spróbuj ponownie.', true); return }
     if (!(await ensureTrial())) return
     setBusy('master')
     try {
