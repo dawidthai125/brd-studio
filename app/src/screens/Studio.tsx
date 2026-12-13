@@ -16,7 +16,7 @@ import { exportProject } from '../lib/backup'
 import { toMp3 } from '../lib/mp3'
 import { ClipSheet } from '../components/Clip'
 import { brdTune, estimateKey, keyId, keyName, parseKey, NOTES, type Key } from '../lib/tune'
-import { Sheet, Switch, TopBar, Wave, useData, useToast, errText, ask } from '../components/ui'
+import { Sheet, Switch, TopBar, Wave, useData, useToast, errText, ask, askText } from '../components/ui'
 import { BeatRow, beatName, beatInfo, pickAndUploadBeat, BEAT_ACCEPT } from './Beats'
 
 const mixKey = (id: string) => `brd-mix-${id}`
@@ -810,7 +810,7 @@ export default function Studio() {
       </Sheet>
 
       <Sheet open={menuOpen} onClose={() => setMenuOpen(false)}>
-        <button className="btn block" onClick={async () => { const t = prompt('Nazwa numeru', project?.title); if (t?.trim()) await updateProject(id, { title: t.trim().slice(0, 120) }); setMenuOpen(false) }}><Pencil size={18} />Zmień nazwę</button>
+        <button className="btn block" onClick={async () => { setMenuOpen(false); const t = await askText({ title: 'Zmień nazwę numeru', value: project?.title, max: 120 }); if (t) await updateProject(id, { title: t }) }}><Pencil size={18} />Zmień nazwę</button>
         <button className="btn block" disabled={!!backupBusy} onClick={() => void backup('device')}>{backupBusy === 'device' ? <><Loader2 size={18} className="spin" />{backupStep || 'Przygotowuję'}…</> : <><Download size={18} />{Capacitor.getPlatform() === 'ios' ? 'Zapisz kopię w telefonie' : 'Zapisz kopię w Pobranych'}</>}</button>
         <button className="btn block" disabled={!!backupBusy} onClick={() => void backup('share')}>{backupBusy === 'share' ? <><Loader2 size={18} className="spin" />{backupStep || 'Przygotowuję'}…</> : <><Share2 size={18} />{Capacitor.getPlatform() === 'ios' ? 'Kopia do iCloud lub Dysku' : 'Wyślij kopię (Dysk Google, Quick Share)'}</>}</button>
         <p className="small dim" style={{ margin: '6px 0 0' }}>Jeden plik z nagraniami (MP3), tekstami i ustawieniami. Wczytasz go na liście projektów, także na innym telefonie.</p>

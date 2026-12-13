@@ -44,22 +44,36 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 // ---------- okno potwierdzenia (własne, po polsku – zamiast systemowego confirm z angielskimi przyciskami) ----------
 type Ask = { title: string; text?: string; ok?: string; cancel?: string; danger?: boolean; coins?: number }
-type AskReq = Ask & { resolve: (v: boolean) => void }
+type AskReq = Ask & { input?: { value: string; max: number; label?: string }; resolve: (v: boolean, text?: string) => void }
 let pushAsk: ((a: AskReq) => void) | null = null
 export const ask = (a: Ask) => new Promise<boolean>((resolve) => { if (pushAsk) pushAsk({ ...a, resolve }); else resolve(window.confirm(a.title)) })
+// Pole tekstowe w tym samym oknie (zamiast systemowego prompt z CANCEL/OK). Zwraca przyciętą nazwę albo null.
+export const askText = (a: Ask & { value?: string; max?: number; label?: string }) => new Promise<string | null>((resolve) => {
+  const fin = (ok: boolean, t?: string) => { const v = (t ?? '').trim().slice(0, a.max ?? 120); resolve(ok && v ? v : null) }
+  if (pushAsk) pushAsk({ ok: 'Zapisz', ...a, input: { value: a.value ?? '', max: a.max ?? 120, label: a.label }, resolve: fin })
+  else fin(true, window.prompt(a.title, a.value) ?? '')
+})
 function AskHost() {
   const [q, setQ] = useState<AskReq | null>(null)
   const [bal, setBal] = useState<number | null>(null)
-  useEffect(() => { pushAsk = (a) => { setBal(null); setQ(a); if (a.coins) getBalance().then(setBal).catch(() => undefined) }; return () => { pushAsk = null } }, [])
+  const [text, setText] = useState('')
+  useEffect(() => { pushAsk = (a) => { setBal(null); setText(a.input?.value ?? ''); setQ(a); if (a.coins) getBalance().then(setBal).catch(() => undefined) }; return () => { pushAsk = null } }, [])
   if (!q) return null
-  const done = (v: boolean) => { q.resolve(v); setQ(null) }
+  const done = (v: boolean) => { q.resolve(v, text); setQ(null) }
   const short = q.coins != null && bal != null && bal < q.coins
+  const empty = !!q.input && !text.trim()
   return (
     <div className="sheet-bg" onClick={() => done(false)} role="dialog" aria-modal="true" aria-label={q.title}>
       <div className="sheet" onClick={(e) => e.stopPropagation()}>
         <div className="grip" />
         <h3 style={{ margin: '4px 0 8px', fontSize: 19 }}>{q.title}</h3>
         {q.text && <p className="dim" style={{ margin: '0 0 12px' }}>{q.text}</p>}
+        {q.input && (
+          <form onSubmit={(e) => { e.preventDefault(); if (!empty) done(true) }} style={{ margin: '0 0 14px' }}>
+            <input className="input" autoFocus value={text} maxLength={q.input.max} aria-label={q.input.label ?? q.title}
+              onChange={(e) => setText(e.target.value)} onFocus={(e) => e.currentTarget.select()} enterKeyHint="done" />
+          </form>
+        )}
         {q.coins != null && (
           <p className="dim small" style={{ margin: '0 0 14px', display: 'flex', alignItems: 'center', gap: 8 }}>
             <span className="coin-dot" style={{ width: 18, height: 18, fontSize: 10 }}>B</span>
@@ -67,7 +81,7 @@ function AskHost() {
           </p>
         )}
         <div style={{ display: 'grid', gap: 10 }}>
-          <button className={'btn block ' + (q.danger ? 'danger' : 'primary')} disabled={short} onClick={() => done(true)}>{q.ok ?? 'Tak'}</button>
+          <button className={'btn block ' + (q.danger ? 'danger' : 'primary')} disabled={short || empty} onClick={() => done(true)}>{q.ok ?? 'Tak'}</button>
           <button className="btn block" onClick={() => done(false)}>{q.cancel ?? 'Anuluj'}</button>
         </div>
       </div>

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Plus, Trash2, Maximize2, Minimize2, Play, Pause, Square, Loader2, Lock, Minus } from 'lucide-react'
 import { listNotes, createNote, saveNote, deleteNote, getProjectLimits, buyProjectSlot, buyCloudProjectSlot, buyTrackSlots, limitError, NOTE_CHARS, type Note, type ProjectLimits } from '../lib/api'
 import { fmtTime } from '../lib/audio'
-import { ask, errText, useData, useToast } from './ui'
+import { ask, askText, errText, useData, useToast } from './ui'
 
 // ---------- ustawienia zapamiętane na urządzeniu ----------
 const LS_COUNT = 'brd-odliczanie'
@@ -97,7 +97,7 @@ export function LyricsCard({ projectId, api, activeId, setActiveId, onOpen }: { 
       <div className="note-tabs">
         {notes?.map((n) => (
           <button key={n.id} className={'note-tab' + (n.id === active?.id ? ' on' : '')} onClick={() => setActiveId(n.id)}
-            onDoubleClick={() => { const t = prompt('Nazwa arkusza', n.title); if (t?.trim()) void rename(n, t.trim()) }}>{n.title}</button>
+            onDoubleClick={async () => { const t = await askText({ title: 'Zmień nazwę arkusza', value: n.title }); if (t) void rename(n, t) }}>{n.title}</button>
         ))}
         {!full && <button className="note-tab add" onClick={async () => { const n = await add(); if (n) setActiveId(n.id) }} aria-label="Nowy arkusz"><Plus size={16} />{notes?.length ? '' : 'Nowy arkusz'}</button>}
       </div>
@@ -109,7 +109,7 @@ export function LyricsCard({ projectId, api, activeId, setActiveId, onOpen }: { 
             onChange={(e) => edit(active.id, e.target.value)} />
           <div className="row small dim" style={{ marginTop: 6 }}>
             <span className="grow">{body.length}/{NOTE_CHARS} znaków</span>
-            <button className="small" onClick={() => { const t = prompt('Nazwa arkusza', active.title); if (t?.trim()) void rename(active, t.trim()) }}>Zmień nazwę</button>
+            <button className="small" onClick={async () => { const t = await askText({ title: 'Zmień nazwę arkusza', value: active.title }); if (t) void rename(active, t) }}>Zmień nazwę</button>
             <button className="icon-btn" onClick={async () => { if (await ask({ title: `Usunąć arkusz „${active.title}”?`, text: 'Tekstu nie da się odzyskać.', ok: 'Usuń', danger: true })) void remove(active) }} aria-label="Usuń arkusz"><Trash2 size={16} /></button>
           </div>
         </>
