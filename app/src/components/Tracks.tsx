@@ -32,7 +32,7 @@ export function TrackChips({ projectId, tracks, cur, setCur, limit, cost, onAdd,
         <p className="small muted" style={{ marginTop: 0 }}>W tym projekcie: {used}/{limit} ścieżek (z głównym wokalem).</p>
         {full ? (
           <div className="stack">
-            <p className="small" style={{ margin: 0 }}>Limit ścieżek w tym projekcie. Dokup kolejną ścieżkę za 1 coin – działa na stałe we wszystkich Twoich projektach.</p>
+            <p className="small" style={{ margin: 0 }}>Limit ścieżek w tym projekcie. Dokup kolejną ścieżkę za 1 monetę – działa na stałe we wszystkich Twoich projektach.</p>
             <BuySlot projectId={projectId} kind="tracks" cost={cost} onDone={() => { onBought(); setOpen(false) }} />
           </div>
         ) : (

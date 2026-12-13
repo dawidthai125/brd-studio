@@ -71,11 +71,11 @@ export function BuySlot({ projectId, kind, cost, onDone }: { projectId: string; 
   const text = kind === 'tracks' ? 'Moneta zostanie pobrana od razu. Dodatkowa ścieżka działa na stałe we wszystkich Twoich projektach.' : kind === 'cloud_projects' ? 'Moneta zostanie pobrana od razu, a miejsce zostaje na koncie na stałe.' : kind === 'masters' ? 'Moneta zostanie pobrana od razu. Tygodniowy limit masterów na Twoim koncie rośnie o 1 na stałe – co tydzień możesz zrobić o jeden master więcej, w dowolnym projekcie.' : 'Moneta zostanie pobrana od razu, a miejsce zostaje w projekcie na stałe.'
   return (
     <button className="btn sm" disabled={busy} onClick={async () => {
-      if (!(await ask({ title: `${q}?`, text, ok: `Dokup za ${cost} coin`, coins: cost }))) return
+      if (!(await ask({ title: `${q}?`, text, ok: `Dokup za ${cost} ${monety(cost)}`, coins: cost }))) return
       setBusy(true)
       try { if (kind === 'cloud_projects') await buyCloudProjectSlot(); else if (kind === 'tracks') await buyTrackSlots(); else await buyProjectSlot(projectId, kind); toast(ok); onDone() }
       catch (e) { toast(errText(e), true) } finally { setBusy(false) }
-    }}>{busy ? <Loader2 size={16} className="spin" /> : <span className="coin-dot" style={{ width: 16, height: 16, fontSize: 9 }}>B</span>}+1 za {cost} coin</button>
+    }}>{busy ? <Loader2 size={16} className="spin" /> : <span className="coin-dot" style={{ width: 16, height: 16, fontSize: 9 }}>B</span>}+1 za {cost} {monety(cost)}</button>
   )
 }
 
@@ -231,3 +231,6 @@ export function Prompter(p: PrompterProps) {
     </div>
   )
 }
+
+// Odmiana „moneta” po liczbie w bierniku: 1 monetę, 2–4 monety, 5+ monet.
+function monety(n: number) { const d = n % 10, t = n % 100; return n === 1 ? 'monetę' : d >= 2 && d <= 4 && (t < 12 || t > 14) ? 'monety' : 'monet' }

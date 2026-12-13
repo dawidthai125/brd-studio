@@ -532,7 +532,7 @@ export default function Studio() {
       setMasterStep('Zapisuję MP3')
       const file = await toMp3(r.buffer).catch(() => toWav(r.buffer))
       await uploadAsset(file, 'master', id, { name: 'Master', lufs: r.lufs, true_peak: r.truePeak, target: loud, tone: r.tone, tone_gap: r.toneGap, duration: Math.round(r.buffer.duration) }, 'render')
-      toast(`Master gotowy: ${r.lufs} LUFS`)
+      toast(`Master gotowy: ${String(r.lufs).replace('.', ',')} LUFS`)
       setMixedOnce(true); localStorage.setItem(mixKey(id) + '-done', '1')
     } catch (e) { toast(limitError(e) ?? errText(e), true) } finally { setBusy(null); setMasterStep('') }
   }
@@ -649,7 +649,7 @@ export default function Studio() {
               <button className="btn grow" onClick={() => setPickOpen(true)}><Music2 size={18} />Moje bity</button>
               <button className="btn grow" onClick={() => file.current?.click()}><Upload size={18} />Wgraj</button>
             </div>
-            {BEAT_GEN && <button className="btn block" onClick={() => nav(`/generuj?p=${id}`)}><Sparkles size={18} />Wygeneruj z opisu<span className="tag">1 coin</span></button>}
+            {BEAT_GEN && <button className="btn block" onClick={() => nav(`/generuj?p=${id}`)}><Sparkles size={18} />Wygeneruj z opisu<span className="tag">1 moneta</span></button>}
           </div>
         )}
       </section>
@@ -758,7 +758,7 @@ export default function Studio() {
         </div>
         <div className="row small muted" style={{ marginBottom: 8 }}><span className="grow">Mastery w tym tygodniu (całe konto): {week?.used ?? 0}/{weekLimit}{resetDays ? ` · reset za ${resetDays} ${resetDays === 1 ? 'dzień' : 'dni'}` : ''}</span>
           {mastersFull && <BuySlot projectId={id} kind="masters" cost={notesApi.limits?.slotCost ?? 1} onDone={() => { notesApi.reloadLimits(); reloadWeek() }} />}</div>
-        {mastersFull && <p className="small muted" style={{ marginTop: 0 }}>Tygodniowy limit masterów na koncie jest wykorzystany. Usunięcie mastera nie zwalnia miejsca – dokup 1 master za coin albo poczekaj na reset.</p>}
+        {mastersFull && <p className="small muted" style={{ marginTop: 0 }}>Tygodniowy limit masterów na koncie jest wykorzystany. Usunięcie mastera nie zwalnia miejsca – dokup 1 master za monetę albo poczekaj na reset.</p>}
         <button className="btn primary block" disabled={!vocal || busy !== null || mastersFull || beatPending} onClick={master}>{busy === 'master' ? <><Loader2 size={18} className="spin" />{masterStep || 'Robię master'}…</> : <><Wand2 size={18} />Zrób master</>}</button>
         <div className="row small muted" style={{ marginBottom: 10, alignItems: 'flex-start', gap: 8 }}><Smartphone size={16} style={{ flex: 'none', marginTop: 1 }} />
           <span className="grow">Nagrania i mastery są zapisane w tym telefonie. Usunięcie aplikacji je kasuje – ważny master zapisz w chmurze.
