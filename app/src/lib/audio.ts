@@ -557,14 +557,33 @@ export function measureDelay(rec: Float32Array, sr: number, clicks: number[]): n
     const m = hits.reduce((x, y) => x + y, 0) / (hits.length || 1), bm = best.reduce((x, y) => x + y, 0) / (best.length || 1)
     if (hits.length > best.length || (hits.length === best.length && m < bm)) best = hits // remis: wcześniejsze (dźwięk bezpośredni, nie odbicie)
   }
-  lastCal = { noise: Math.sqrt(noise), found: cands.map((l) => l.length ? Math.round(l[0] * 1000) : -1).filter((v) => v >= 0), hits: best.length }
+  // Druga grupa (≥2 kliknięcia) co najmniej 30 ms od zwycięskiej: opóźnienie skoczyło w trakcie nagrania
+  // (np. o jeden bufor 80 ms na T65, #76) – wynik niepewny.
+  const bm = best.reduce((x, y) => x + y, 0) / (best.length || 1)
+  let alt = 0
+  for (const c of cands.flat()) {
+    if (Math.abs(c - bm) < 0.03) continue
+    let n = 0
+    for (const list of cands) if (list.some((v) => Math.abs(v - c) <= 0.004)) n++
+    alt = Math.max(alt, n)
+  }
+  lastCal = { noise: Math.sqrt(noise), found: cands.map((l) => l.length ? Math.round(l[0] * 1000) : -1).filter((v) => v >= 0), hits: best.length, alt }
   if (best.length < Math.max(4, Math.ceil(clicks.length / 2))) return null
   return best.reduce((x, y) => x + y, 0) / best.length
 }
 // Diagnostyka ostatniej kalibracji (w komunikacie błędu, do raportów z testów).
-let lastCal: { noise: number; found: number[]; hits: number } = { noise: 0, found: [], hits: 0 }
+let lastCal: { noise: number; found: number[]; hits: number; alt: number } = { noise: 0, found: [], hits: 0, alt: 0 }
 
+// Kalibracja; gdy wynik niepewny (dwie grupy opóźnień w jednym nagraniu), jedna automatyczna powtórka.
 export async function calibrateLatency(): Promise<number> {
+  const d = await calibrateOnce()
+  if (lastCal.alt < 2) return d
+  try { return await calibrateOnce() } catch { localStorage.setItem(CAL_KEY, String(d)); return d }
+}
+// true, gdy zapisany wynik i tak był niepewny (po powtórce nadal dwie grupy)
+export const calibrationUncertain = () => lastCal.alt >= 2
+
+async function calibrateOnce(): Promise<number> {
   const cap = new Capture()
   try {
     await cap.open()
@@ -594,7 +613,7 @@ export async function calibrateLatency(): Promise<number> {
   } finally { cap.close() }
 }
 // Kod diagnostyczny ostatniej kalibracji, także udanej (do raportów z testów).
-export const calibrationCode = () => `${Math.round(lastCal.noise * 10000)}/${lastCal.found.join(',') || '-'}/${lastCal.hits}`
+export const calibrationCode = () => `${Math.round(lastCal.noise * 10000)}/${lastCal.found.join(',') || '-'}/${lastCal.hits}/${lastCal.alt}`
 export function clearCalibration() { localStorage.removeItem(CAL_KEY) }
 
 export async function renderMix(beat: AudioBuffer | null, vocal: AudioBuffer | null, mix: MixSettings, extras: MixExtra[] = [], range?: { from: number; to: number }): Promise<AudioBuffer> {
