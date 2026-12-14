@@ -32,6 +32,8 @@ async function verify(t: Transaction): Promise<void> {
   }
   if (!data?.ok) throw new Error('Nie udało się potwierdzić zakupu')
   if (IOS) await NativePurchases.finishTransaction({ transactionId: t.transactionId }).catch(() => undefined)
+  // Zakup zwrócony lub cofnięty przez sklep: transakcja zamknięta, ale to nie jest udany zakup ani przywrócenie.
+  if (data?.result?.revoked) throw new Error('Ten zakup został zwrócony lub cofnięty w sklepie')
 }
 
 let ready: Promise<void> | null = null

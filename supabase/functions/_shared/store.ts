@@ -41,7 +41,8 @@ export async function recordAppleRevocation(db: SupabaseClient, t: JWSTransactio
     platform: 'ios', original_tx_id: t.originalTransactionId, transaction_id: t.transactionId ?? '',
     revoked_at: new Date(t.revocationDate ?? Date.now()).toISOString(), reason,
   }, { onConflict: 'platform,original_tx_id,transaction_id' })
-  if (error) console.error('apple: zapis cofnięcia', error.message)
+  // Błąd zapisu = 500, żeby Apple ponowiło powiadomienie (inaczej stary dowód mógłby przywrócić dostęp).
+  if (error) { console.error('apple: zapis cofnięcia', error.message); throw new Error('revocation_store_failed') }
 }
 
 // Czy dowód zakupu został cofnięty: ta sama transakcja albo transakcja z tej subskrypcji kupiona przed cofnięciem.
@@ -86,14 +87,9 @@ export async function applyAppleTransaction(db: SupabaseClient, owner: string, t
   // Monety kupuje się tylko w aplikacji, która zawsze podaje appAccountToken – bez niego zakup nie jest przypisany do konta.
   if (!t.appAccountToken) throw new Error('account_mismatch')
   if (sandboxLimited) {
-    const { data: prev, error: e1 } = await db.from('store_sandbox_packs').select('ref').eq('owner_id', owner)
+    // Limit sprawdza baza pod blokadą konta – równoległe żądania go nie przekroczą.
+    const { error: e1 } = await db.rpc('store_sandbox_pack_claim', { p_owner: owner, p_ref: ref })
     if (e1) throw e1
-    const known = (prev ?? []).some((r) => r.ref === ref)
-    if (!known && (prev ?? []).length >= (cfg.sandbox_pack_limit ?? 2)) throw new Error('sandbox_limit')
-    if (!known) {
-      const { error: e2 } = await db.from('store_sandbox_packs').insert({ owner_id: owner, ref })
-      if (e2) throw e2
-    }
   }
   const { data, error } = await db.rpc('store_grant_pack', { p_owner: owner, p_platform: 'ios', p_product: t.productId, p_ref: ref })
   if (error) throw error
