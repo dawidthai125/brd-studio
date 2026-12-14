@@ -102,6 +102,9 @@ const PL: [RegExp, string][] = [
   [/rate limit|too many requests/i, 'Za dużo prób. Odczekaj kilka minut i spróbuj ponownie.'],
   [/failed to fetch|network ?error|load failed/i, 'Brak połączenia z internetem.'],
   [/permission denied|row-level security|42501/i, 'Serwer odmówił zapisu (brak uprawnień). Spróbuj później albo napisz do nas.'],
+  // Zapis pliku odrzucony przez limit miejsca w chmurze albo brak aktywnej subskrypcji (Storage nie podaje szczegółów).
+  [/database error, code: P0001|storage_quota_exceeded|no_subscription/i, 'Nie udało się zapisać w chmurze: brak miejsca (limit konta) albo subskrypcja nieaktywna. Usuń stare pliki albo sprawdź subskrypcję.'],
+  [/limit_projects|limit_assets/i, 'Osiągnięto limit projektów lub plików na koncie. Usuń niepotrzebne i spróbuj ponownie.'],
 ]
 // Błędy bazy (Supabase PostgrestError) to zwykłe obiekty { message, code }, nie Error – też pokaż ich treść.
 export const errText = (e: unknown) => {
