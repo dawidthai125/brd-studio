@@ -1,7 +1,7 @@
 // App Store Server Notifications v2: odnowienia, wygaśnięcia, zwroty. Adres podaje się w App Store Connect.
 // Uwierzytelnienie: podpis JWS Apple (łańcuch do Apple Root CA G3).
 import { admin, handler, json } from '../_shared/common.ts'
-import { appleNotification, appleTransaction, applyAppleTransaction, SUB_PRODUCTS } from '../_shared/store.ts'
+import { appleNotification, appleTransaction, applyAppleTransaction, recordAppleRevocation, SUB_PRODUCTS } from '../_shared/store.ts'
 
 Deno.serve(handler(async (req) => {
   if (req.method !== 'POST') return json({ error: 'method' }, 405)
@@ -36,8 +36,15 @@ Deno.serve(handler(async (req) => {
       await db.from('subscriptions').update({ auto_renew: sub === 'AUTO_RENEW_ENABLED' }).eq('platform', 'ios').eq('original_tx_id', t.originalTransactionId)
       break
     case 'REFUND': case 'REVOKE':
+      // Najpierw zapis cofnięcia: stary dowód zakupu przesłany później z aplikacji nie przywróci dostępu.
+      await recordAppleRevocation(db, t, type.toLowerCase())
       if (isSub) await db.rpc('store_update_status', { p_platform: 'ios', p_original: t.originalTransactionId, p_status: type === 'REFUND' ? 'refunded' : 'revoked', p_period_end: new Date().toISOString(), p_auto_renew: false })
       else await db.rpc('store_refund_pack', { p_platform: 'ios', p_purchase_ref: `ios:${t.transactionId}` })
+      break
+    case 'REFUND_REVERSED':
+      // Apple cofnęło zwrot: transakcja znów ważna.
+      await db.from('store_revocations').delete().eq('platform', 'ios').eq('original_tx_id', t.originalTransactionId).eq('transaction_id', t.transactionId ?? '')
+      if (isSub && owner) return json({ ok: true, result: await applyAppleTransaction(db, owner, t) })
       break
   }
   return json({ ok: true })

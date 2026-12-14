@@ -9,6 +9,8 @@ const MSG: Record<string, [number, string]> = {
   unknown_product: [400, 'Nieznany produkt'],
   google_not_configured: [503, 'Weryfikacja Google Play nie jest jeszcze skonfigurowana'],
   not_purchased: [402, 'Płatność nie została zakończona'],
+  transaction_revoked: [409, 'Ten zakup został zwrócony lub cofnięty'],
+  sandbox_limit: [409, 'Limit zakupów testowych na tym koncie został wyczerpany'],
 }
 
 Deno.serve(handler(async (req) => {

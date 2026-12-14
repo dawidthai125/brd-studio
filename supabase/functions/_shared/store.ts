@@ -35,11 +35,42 @@ export function appleIsTrial(t: JWSTransactionDecodedPayload): boolean {
   return x.offerDiscountType === 'FREE_TRIAL' || (t.offerType === 1 && (x.price ?? 0) === 0)
 }
 
+// Zapis cofniętej transakcji (zwrot, odebranie przez Apple). Stary dowód zakupu sprzed tej chwili jest potem odrzucany.
+export async function recordAppleRevocation(db: SupabaseClient, t: JWSTransactionDecodedPayload, reason: string) {
+  const { error } = await db.from('store_revocations').upsert({
+    platform: 'ios', original_tx_id: t.originalTransactionId, transaction_id: t.transactionId ?? '',
+    revoked_at: new Date(t.revocationDate ?? Date.now()).toISOString(), reason,
+  }, { onConflict: 'platform,original_tx_id,transaction_id' })
+  if (error) console.error('apple: zapis cofnięcia', error.message)
+}
+
+// Czy dowód zakupu został cofnięty: ta sama transakcja albo transakcja z tej subskrypcji kupiona przed cofnięciem.
+async function appleRevoked(db: SupabaseClient, t: JWSTransactionDecodedPayload): Promise<boolean> {
+  const { data, error } = await db.from('store_revocations').select('transaction_id, revoked_at')
+    .eq('platform', 'ios').eq('original_tx_id', t.originalTransactionId)
+  if (error) throw error
+  const bought = t.purchaseDate ?? 0
+  return (data ?? []).some((r) => r.transaction_id === t.transactionId || bought < new Date(r.revoked_at).getTime())
+}
+
+type StoreCfg = { sandbox_full_owners?: string[]; sandbox_pack_limit?: number }
+async function storeCfg(db: SupabaseClient): Promise<StoreCfg> {
+  const { data } = await db.from('app_config').select('value').eq('key', 'store').maybeSingle()
+  return (data?.value ?? {}) as StoreCfg
+}
+
 export async function applyAppleTransaction(db: SupabaseClient, owner: string, t: JWSTransactionDecodedPayload) {
   if (t.bundleId !== BUNDLE_ID) throw new Error('bundle_mismatch')
   if (t.appAccountToken && t.appAccountToken.toLowerCase() !== owner.toLowerCase()) throw new Error('account_mismatch')
   const ref = `ios:${t.transactionId}`
-  if (t.revocationDate) return { revoked: true }
+  if (t.revocationDate) { await recordAppleRevocation(db, t, 'revocation_in_receipt'); return { revoked: true } }
+  if (await appleRevoked(db, t)) return { revoked: true }
+  // Zakupy testowe (sandbox: TestFlight, recenzja App Store) nic nie kosztują. Dają dostęp na czas z dowodu (w sandboxie
+  // krótki), ale monety tylko kontom testowym z app_config; pozostałym najwyżej kilka pakietów, żeby recenzent widział zakup.
+  const sandbox = String(t.environment) === 'Sandbox'
+  const cfg = sandbox ? await storeCfg(db) : {}
+  const fullTest = sandbox && (cfg.sandbox_full_owners ?? []).some((x) => x.toLowerCase() === owner.toLowerCase())
+  const sandboxLimited = sandbox && !fullTest
   if (SUB_PRODUCTS.has(t.productId!)) {
     const expires = t.expiresDate ? new Date(t.expiresDate) : null
     const trial = appleIsTrial(t)
@@ -47,13 +78,23 @@ export async function applyAppleTransaction(db: SupabaseClient, owner: string, t
     const { data, error } = await db.rpc('store_apply_subscription', {
       p_owner: owner, p_platform: 'ios', p_product: t.productId, p_original: t.originalTransactionId,
       p_status: status, p_trial_end: trial ? expires?.toISOString() : null, p_period_end: expires?.toISOString() ?? null,
-      p_auto_renew: true, p_paid_ref: trial || status === 'expired' ? null : ref,
+      p_auto_renew: true, p_paid_ref: trial || status === 'expired' || sandboxLimited ? null : ref,
     })
     if (error) throw error
     return data
   }
   // Monety kupuje się tylko w aplikacji, która zawsze podaje appAccountToken – bez niego zakup nie jest przypisany do konta.
   if (!t.appAccountToken) throw new Error('account_mismatch')
+  if (sandboxLimited) {
+    const { data: prev, error: e1 } = await db.from('store_sandbox_packs').select('ref').eq('owner_id', owner)
+    if (e1) throw e1
+    const known = (prev ?? []).some((r) => r.ref === ref)
+    if (!known && (prev ?? []).length >= (cfg.sandbox_pack_limit ?? 2)) throw new Error('sandbox_limit')
+    if (!known) {
+      const { error: e2 } = await db.from('store_sandbox_packs').insert({ owner_id: owner, ref })
+      if (e2) throw e2
+    }
+  }
   const { data, error } = await db.rpc('store_grant_pack', { p_owner: owner, p_platform: 'ios', p_product: t.productId, p_ref: ref })
   if (error) throw error
   return data
