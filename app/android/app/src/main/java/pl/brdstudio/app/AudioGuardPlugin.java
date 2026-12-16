@@ -19,7 +19,9 @@ import java.util.function.Consumer;
 // Darmowy utwór: blokada nagrywania dźwięku aplikacji.
 // Android 10+: polityka przechwytywania (zwykłe aplikacje nagrywające dostają ciszę).
 // Android 15+: systemowa nagrywarka (np. Samsung) omija tę politykę, więc przy wykrytym nagrywaniu ekranu
-// wyciszamy WebView. W tle aplikacji nie widać w nagraniu i wykrywanie milczy – wtedy też jest cisza.
+// warstwa web wycisza głośnik (setOutputMuted w audio.ts, tak jak na iOS). NIE wyciszamy wtedy WebView: zdjęcie
+// setAudioMuted zatrzymuje AudioContext i ucina nagrywany wokal (zmierzone na S23: 0:06 zamiast 0:15).
+// W tle aplikacji nie widać w nagraniu i wykrywanie milczy, a wokal i tak się nie nagrywa – tam wyciszamy cały WebView.
 // Przy wyjściu z aplikacji NOT_VISIBLE przychodzi ok. 0,4 s przed onStop (zmierzone na S23), a po powrocie
 // VISIBLE może przyjść już po onStart, więc dźwięk włączamy z opóźnieniem, a wyciszamy od razu.
 // Wszystkie pola tylko z wątku UI.
@@ -118,7 +120,7 @@ public class AudioGuardPlugin extends Plugin {
 
     private void apply() {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.MUTE_AUDIO)) {
-            WebViewCompat.setAudioMuted(getBridge().getWebView(), blocked && (recorded || !started));
+            WebViewCompat.setAudioMuted(getBridge().getWebView(), blocked && !started);
         }
         JSObject data = new JSObject();
         data.put("active", blocked && recorded);

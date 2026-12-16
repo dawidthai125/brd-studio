@@ -385,6 +385,8 @@ class Capture {
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
     })
     const c = audioCtx()
+    // System potrafi wstrzymać kontekst przy zmianie wyjścia dźwięku – bez wznowienia reszta wokalu przepada bez śladu.
+    c.onstatechange = () => { if (this.stream && c.state === 'suspended') void c.resume().catch(() => {}) }
     await loadWorklet(c)
     const src = c.createMediaStreamSource(this.stream)
     this.analyser = c.createAnalyser(); this.analyser.fftSize = 1024
