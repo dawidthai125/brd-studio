@@ -147,7 +147,8 @@ export async function setNewPassword(email: string, code: string, password: stri
 }
 export async function signOut() {
   if (DEMO) { const s = load(); s.user = null; save(s); changed(); return }
-  await supabase!.auth.signOut()
+  // tylko to urządzenie: domyślny zakres wylogowałby konto także na innych telefonach
+  await supabase!.auth.signOut({ scope: 'local' })
   cacheClear()
 }
 export async function deleteAccount() {

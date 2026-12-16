@@ -72,7 +72,7 @@ export function BeatRow({ a, onPick, onDelete, pickLabel }: { a: Asset; onPick?:
       <button className="icon-btn play" onClick={toggle} aria-label={playing ? 'Pauza' : 'Odtwórz'}>{playing ? <Pause size={20} /> : <Play size={20} style={{ marginLeft: 2 }} />}</button>
       <div className="grow">
         <div className="item-title ellipsis">{beatName(a)}</div>
-        <div className="item-sub">{beatInfo(a)}</div>
+        <div className="item-sub">{beatInfo(a)}{free && a.source === 'catalog' ? ' · odsłuch 30 s' : ''}</div>
       </div>
       {a.meta.generated ? <span className="tag hot">AI</span> : null}
       {pickLabel && <button className="btn sm primary" onClick={(e) => { e.stopPropagation(); onPick?.() }}>{pickLabel}</button>}
