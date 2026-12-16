@@ -9,6 +9,7 @@ import { initStore } from './lib/store'
 import { TabBar, ToastProvider, LogoIcon } from './components/ui'
 import { FreeCtx } from './components/free'
 import { blockAudioCapture, onScreenRecording } from './lib/capture'
+import { setOutputMuted } from './lib/audio'
 import { BackButton } from './components/BackButton'
 import Login from './screens/Login'
 import Paywall from './screens/Paywall'
@@ -67,7 +68,7 @@ function App() {
   useEffect(() => { if (gate.state === 'in') blockAudioCapture(!!free) }, [gate.state, !!free]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const [recorded, setRecorded] = useState(false)
-  useEffect(() => onScreenRecording(setRecorded), [])
+  useEffect(() => onScreenRecording((on) => { setOutputMuted(on); setRecorded(on) }), [])
 
   // Regulamin i prywatność są dostępne zawsze, także przed zalogowaniem i na paywallu.
   if (path === '/regulamin' || path === '/prywatnosc') return <div className="app"><Legal /></div>
@@ -93,7 +94,7 @@ function App() {
 
   return (
     <FreeCtx.Provider value={free}><div className="app">
-      {free && recorded && <div className="toast err" role="alert">Nagrywasz ekran, więc dźwięk darmowego utworu jest wyciszony. Wyłącz nagrywanie, żeby wrócił.</div>}
+      {free && recorded && <div className="toast err" role="alert">Ekran jest nagrywany lub udostępniany, więc dźwięk darmowego utworu jest wyciszony. Wróci, gdy to wyłączysz.</div>}
       <Routes>
         <Route path="/" element={<><Projects /><TabBar /></>} />
         <Route path="/bity" element={<><Beats /><TabBar /></>} />

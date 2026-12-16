@@ -18,6 +18,20 @@ export function audioCtx(): AudioContext {
   return ctx
 }
 
+// Wspólne wyjście odsłuchów: wyciszane, gdy ekran jest nagrywany w darmowym utworze (lib/capture.ts).
+// Mikrofon i kalibracja idą poza nim, więc nagranie wokalu działa dalej.
+let muted = false
+let speaker: GainNode | null = null
+function output(c: AudioContext): AudioNode {
+  if (speaker?.context !== c) { speaker = c.createGain(); speaker.gain.value = muted ? 0 : 1; speaker.connect(c.destination) }
+  return speaker
+}
+export function setOutputMuted(m: boolean) {
+  muted = m
+  if (speaker) speaker.gain.value = m ? 0 : 1
+  if (htmlNow) htmlNow.audio.muted = m
+}
+
 // Sesja audio iOS (WKWebView 16.4+). Domyślnie Web Audio gra jako „ambient”: przełącznik wyciszenia iPhone'a go ucisza,
 // a po nagrywaniu ('play-and-record') dźwięk idzie do słuchawki rozmów – bit jest prawie niesłyszalny.
 type Nav = Navigator & { audioSession?: { type: string } }
@@ -51,6 +65,7 @@ export function playbackCtx(): AudioContext {
 let htmlNow: { audio: HTMLAudioElement; stop: () => void } | null = null
 export function claimHtmlAudio(audio: HTMLAudioElement, stop: () => void) {
   if (htmlNow && htmlNow.audio !== audio) htmlNow.stop()
+  audio.muted = muted
   htmlNow = { audio, stop }
 }
 export function releaseHtmlAudio(audio: HTMLAudioElement) { if (htmlNow?.audio === audio) htmlNow = null }
@@ -296,7 +311,7 @@ export class Player {
     // Próg −6 dB i atak 1 ms: przy −1 dB / 2 ms kompresor (z automatycznym makeup gain) przepuszczał szczyty do +2 dBFS
     // (pomiar Samsung, suwak 400). Za nim twarde zabezpieczenie na −0,18 dBFS dla resztek przerzutów.
     out.threshold.value = -6; out.knee.value = 0; out.ratio.value = 20; out.attack.value = 0.001; out.release.value = 0.1
-    out.connect(safetyClip(c)).connect(c.destination)
+    out.connect(safetyClip(c)).connect(output(c))
     this.nodes = mixGraph(c, out, beat, vocal, mix, t, from, extras)
     // Koniec odtwarzania = koniec wszystkich ścieżek (wokal bywa krótszy niż bit i kończy się pierwszy).
     this.nodes.filter((n) => n instanceof OscillatorNode).forEach((n) => n.stop(t + Math.max(beat?.duration ?? 0, vocal?.duration ?? 0, ...extras.map((e) => e.buf.duration)) - from + 3))
@@ -312,7 +327,7 @@ export class Player {
     this.stop(); stopHtmlAudio()
     const c = playbackCtx(), t = c.currentTime + 0.05
     const s = c.createBufferSource(); s.buffer = buf; s.loop = true
-    s.connect(c.destination); s.start(t)
+    s.connect(output(c)); s.start(t)
     this.nodes = [s]; this.startedAt = t; this.offset = from; this.loopLen = buf.duration; this.playing = true
   }
   position(): number {
@@ -439,7 +454,7 @@ export class Recorder {
     if (beat) {
       const s = c.createBufferSource(); s.buffer = beat
       const g = c.createGain(); g.gain.value = beatGain
-      s.connect(g).connect(c.destination); s.start(t0, Math.max(0, from)); this.beatNode = s
+      s.connect(g).connect(output(c)); s.start(t0, Math.max(0, from)); this.beatNode = s
       // odniesienie do usuwania przecieku: bit w mono z tą samą głośnością, od miejsca startu
       const off = Math.round(Math.max(0, from) * beat.sampleRate)
       const ref = new Float32Array(Math.max(0, beat.length - off))
@@ -449,7 +464,7 @@ export class Recorder {
     if (cue && cue.until > from) {
       const s = c.createBufferSource(); s.buffer = cue.buf
       const g = c.createGain(); g.gain.value = cue.gain
-      s.connect(g).connect(c.destination)
+      s.connect(g).connect(output(c))
       const at = from - cue.offset
       if (at >= 0) s.start(t0, at); else s.start(t0 - at, 0)
       s.stop(t0 + (cue.until - from)); this.cueNode = s
