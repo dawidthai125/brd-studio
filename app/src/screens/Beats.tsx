@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Upload, Play, Pause, Trash2, Sparkles, Music2 } from 'lucide-react'
-import { listAssets, uploadAsset, deleteAsset, assetUrl, BEAT_GEN, type Asset } from '../lib/api'
+import { listAssets, uploadAsset, deleteAsset, assetUrl, beatPreviewUrl, BEAT_GEN, type Asset } from '../lib/api'
 import { loadBuffer, fmtTime, claimHtmlAudio, releaseHtmlAudio } from '../lib/audio'
+import { planPath, useFree } from '../components/free'
 import { DemoBanner, TopBar, useData, useToast, errText, ask } from '../components/ui'
 
 export function beatName(a: Asset) { return (a.meta.name as string) || (a.source === 'upload' ? 'Wgrany bit' : 'Bit') }
@@ -53,13 +54,15 @@ export async function pickAndUploadBeat(file: File, projectId: string | null) {
 
 export function BeatRow({ a, onPick, onDelete, pickLabel }: { a: Asset; onPick?: () => void; onDelete?: () => void; pickLabel?: string }) {
   const [audio] = useState(() => new Audio())
+  const toast = useToast()
   const [playing, setPlaying] = useState(false)
+  const free = useFree()
   useEffect(() => () => { audio.pause(); releaseHtmlAudio(audio) }, [audio])
   const toggle = async (e: React.MouseEvent) => {
     e.stopPropagation()
     if (playing) { audio.pause(); setPlaying(false); releaseHtmlAudio(audio); return }
     claimHtmlAudio(audio, () => { audio.pause(); setPlaying(false) })
-    if (!audio.src) { const u = await assetUrl(a); if (!u) return; audio.src = u }
+    if (!audio.src) { try { const u = await (free ? beatPreviewUrl(a) : assetUrl(a)); if (!u) throw new Error('brak adresu'); audio.src = u } catch { releaseHtmlAudio(audio); toast('Nie udało się wczytać bitu. Sprawdź internet i spróbuj ponownie.', true); return } }
     audio.onended = () => setPlaying(false)
     try { await audio.play() } catch { setPlaying(false); releaseHtmlAudio(audio); return }
     setPlaying(true)
@@ -81,6 +84,7 @@ export function BeatRow({ a, onPick, onDelete, pickLabel }: { a: Asset; onPick?:
 export default function Beats() {
   const nav = useNavigate()
   const toast = useToast()
+  const free = useFree()
   const file = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [beats] = useData(() => listAssets({ kind: 'beat' }))
@@ -91,6 +95,15 @@ export default function Beats() {
     try { const a = await pickAndUploadBeat(f, null); toast(a.meta.existing ? 'Ten bit już jest w Moich bitach' : 'Bit wgrany') } catch (e) { toast(errText(e), true) } finally { setBusy(false); if (file.current) file.current.value = '' }
   }
 
+  if (free) return (
+    <div className="screen">
+      <TopBar title="Moje bity" />
+      <DemoBanner />
+      <div className="empty"><div className="big"><Music2 size={30} /></div>
+        <p>Własne bity wgrasz w planie BRD Studio. Darmowy utwór zrobisz na bicie z katalogu.</p>
+        <button className="btn primary" onClick={() => nav(planPath())}>Zobacz plan</button></div>
+    </div>
+  )
   return (
     <div className="screen">
       <TopBar title="Moje bity" />

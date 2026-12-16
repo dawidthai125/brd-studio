@@ -7,7 +7,7 @@ export const OWNER = {
   nip: '8952035524',
   email: 'dawid.thai@int.pl',
 }
-export const UPDATED = '8 grudnia 2026'
+export const UPDATED = '16 grudnia 2026'
 
 export type Doc = { title: string; sections: [string, string[]][] }
 
@@ -24,6 +24,8 @@ export const TERMS: Doc = {
       'Do korzystania potrzebne jest konto (e-mail, Apple albo Google) i urządzenie z mikrofonem.',
     ]],
     ['3. Subskrypcja', [
+      'Bez subskrypcji i bez podawania karty możesz zrobić jeden darmowy utwór: wybierasz bit z katalogu (w katalogu odsłuchujesz krótkie fragmenty), nagrywasz wokal i robisz miks w aplikacji. Eksport plików, master, własne bity, dodatkowe ścieżki, kopie i kolejne projekty wymagają subskrypcji.',
+      'Darmowy utwór przysługuje raz na osobę i raz na telefon. Bitu nie można w nim zmienić, a usunięcie projektu, konta lub aplikacji nie daje kolejnego. Możemy zmienić albo wyłączyć tę ofertę; rozpoczęte utwory zostają.',
       'Pełny dostęp wymaga subskrypcji BRD Studio. Nowa subskrypcja zaczyna się od 3 dni okresu próbnego bez opłat, potem kosztuje 39,99 zł miesięcznie albo 439,99 zł rocznie (plan roczny).',
       'Plan roczny daje podwójne limity (ścieżki, arkusze, mastery, kopie w chmurze) i 10 BRD Coins co miesiąc.',
       'W okresie próbnym pełny miks i master możesz zrobić w 2 projektach. Usunięcie projektu nie zwalnia miejsca; limit można raz odnowić.',
@@ -61,7 +63,7 @@ export const TERMS: Doc = {
       'Sprawy płatności możesz zgłaszać także bezpośrednio w App Store albo Google Play.',
     ]],
     ['9. Usunięcie konta', [
-      'Konto usuniesz w aplikacji: Konto → Usuń konto. Usuwamy wtedy wszystkie projekty, nagrania, bity, mastery i BRD Coins.',
+      'Konto usuniesz w aplikacji: Konto → Usuń konto. Usuwamy wtedy wszystkie projekty, nagrania, bity, mastery i BRD Coins. Zostaje tylko nieodwracalny skrót informujący, że darmowy utwór został wykorzystany (Prywatność, pkt 5).',
     ]],
     ['10. Zmiany regulaminu', [
       'O zmianach poinformujemy w aplikacji z wyprzedzeniem. W sprawach nieuregulowanych stosuje się prawo polskie; nie ogranicza to praw konsumenta wynikających z przepisów jego kraju.',
@@ -79,6 +81,7 @@ export const PRIVACY: Doc = {
       'Konto: e-mail albo identyfikator Apple/Google – do logowania i obsługi konta (wykonanie umowy).',
       'Twoje pliki: nagrania wokalu, bity, miksy i mastery – do działania studia (wykonanie umowy).',
       'Zakupy: identyfikatory transakcji ze sklepu, stan subskrypcji i historia BRD Coins – do przyznania dostępu i rozliczeń (umowa i obowiązki prawne).',
+      'Darmowy utwór: jednokierunkowe skróty adresu e-mail, identyfikatora logowania i identyfikatora telefonu – żeby darmowy utwór przysługiwał raz na osobę i telefon (prawnie uzasadniony interes: ochrona przed nadużyciami). Ze skrótu nie odczytujemy adresu ani identyfikatora telefonu. Nie używamy go do reklam ani śledzenia.',
       'Opis bitu i ustawienia (styl, tempo, nastrój) – do wygenerowania bitu.',
       'Nie sprzedajemy danych, nie wyświetlamy reklam i nie śledzimy Cię między aplikacjami.',
     ]],
@@ -93,6 +96,7 @@ export const PRIVACY: Doc = {
     ]],
     ['5. Jak długo', [
       'Dane konta i pliki przechowujemy do usunięcia konta. Usunięcie konta kasuje je od razu, a kopie zapasowe wygasają najpóźniej po 30 dniach.',
+      'Wyjątek: skróty związane z darmowym utworem (pkt 2) przechowujemy 24 miesiące od jego rozpoczęcia, także po usunięciu konta, a potem kasujemy.',
       'Dane o płatnościach możemy przechowywać dłużej, jeśli wymaga tego prawo podatkowe.',
     ]],
     ['6. Twoje prawa', [

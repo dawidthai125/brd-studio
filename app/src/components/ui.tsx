@@ -1,8 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { ChevronLeft, FolderOpen, Music2, Plus, UserRound, Disc3 } from 'lucide-react'
 import { GLYPH, GLYPH_VIEWBOX } from './glyph'
-import { getBalance, onChange, createProject } from '../lib/api'
+import { getBalance, listProjects, onChange, createProject, type Project } from '../lib/api'
+import { planPath, useFree } from './free'
 import { DEMO, BEAT_GEN } from '../lib/supabase'
 
 // ---------- logo ----------
@@ -103,7 +104,8 @@ const PL: [RegExp, string][] = [
   [/failed to fetch|network ?error|load failed/i, 'Brak połączenia z internetem.'],
   [/permission denied|row-level security|42501/i, 'Serwer odmówił zapisu (brak uprawnień). Spróbuj później albo napisz do nas.'],
   // Zapis pliku odrzucony przez limit miejsca w chmurze albo brak aktywnej subskrypcji (Storage nie podaje szczegółów).
-  [/database error, code: P0001|storage_quota_exceeded|no_subscription/i, 'Nie udało się zapisać w chmurze: brak miejsca (limit konta) albo subskrypcja nieaktywna. Usuń stare pliki albo sprawdź subskrypcję.'],
+  [/database error, code: P0001|storage_quota_exceeded/i, 'Nie udało się zapisać w chmurze: brak miejsca (limit konta) albo subskrypcja nieaktywna. Usuń stare pliki albo sprawdź subskrypcję.'],
+  [/no_subscription/i, 'To działa w planie BRD Studio. Twoja subskrypcja jest nieaktywna.'],
   [/limit_projects|limit_assets/i, 'Osiągnięto limit projektów lub plików na koncie. Usuń niepotrzebne i spróbuj ponownie.'],
 ]
 // Błędy bazy (Supabase PostgrestError) to zwykłe obiekty { message, code }, nie Error – też pokaż ich treść.
@@ -123,6 +125,7 @@ export const errText = (e: unknown) => {
 export function CoinChip() {
   const [bal] = useData(getBalance)
   const nav = useNavigate()
+  if (useFree()) return <button className="btn sm primary" onClick={() => nav(planPath())}>Zobacz plan</button>
   return (
     <button className="coins" onClick={() => nav('/konto')} aria-label="BRD Coins">
       <span className="coin-dot">B</span>{bal ?? '–'}
@@ -171,21 +174,43 @@ export function Sheet({ open, onClose, children }: { open: boolean; onClose: () 
   return <div className="sheet-bg" onClick={onClose}><div className="sheet" onClick={(e) => e.stopPropagation()}><div className="grip" />{children}</div></div>
 }
 
-export function Wave({ data, progress = 0, height = 64 }: { data: number[] | null; progress?: number; height?: number }) {
+// onSeek: dotknięcie fali przenosi w to miejsce (0–1); dur = długość w sekundach, do strzałek i opisu dla czytnika ekranu.
+export function Wave({ data, progress = 0, height = 64, onSeek, dur = 0 }: { data: number[] | null; progress?: number; height?: number; onSeek?: (p: number) => void; dur?: number }) {
   const bars = data ?? Array.from({ length: 60 }, () => 0.08)
+  const at = Math.round(progress * dur)
+  const seek = onSeek && dur ? {
+    role: 'slider', tabIndex: 0, 'aria-label': 'Miejsce w utworze', 'aria-valuemin': 0, 'aria-valuemax': Math.round(dur), 'aria-valuenow': at,
+    'aria-valuetext': `${Math.floor(at / 60)} min ${at % 60} s`,
+    onClick: (e: MouseEvent<HTMLDivElement>) => { const r = e.currentTarget.getBoundingClientRect(); onSeek(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))) },
+    onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => {
+      const d = e.key === 'ArrowRight' ? 5 : e.key === 'ArrowLeft' ? -5 : 0
+      if (d) { e.preventDefault(); onSeek(Math.min(1, Math.max(0, progress + d / dur))) }
+    },
+  } : {}
   return (
-    <div className="wave" style={{ height }}>
+    <div className={'wave' + (onSeek && dur ? ' seek' : '')} style={{ height }} {...seek}>
       {bars.map((v, i) => <i key={i} className={i / bars.length < progress ? 'on' : ''} style={{ height: `${Math.max(4, v * 100)}%` }} />)}
     </div>
   )
 }
 
-export function TabBar() {
-  const nav = useNavigate()
-  const toast = useToast()
-  const newProject = async () => {
-    try { const p = await createProject('Nowy numer'); nav(`/p/${p.id}`) } catch (e) { toast(errText(e), true) }
+// Nowy projekt: najpierw nazwa (lista samych „Nowy numer” była nie do odróżnienia). Anulowanie = nic nie powstaje.
+export async function newSong(suggest?: string): Promise<Project | null> {
+  const nums = suggest ? [] : (await listProjects().catch(() => [])).map((p) => Number(/^Numer (\d+)$/.exec(p.title)?.[1] ?? 0))
+  const title = await askText({ title: 'Jak nazwać numer?', text: 'Nazwę zmienisz później w menu projektu.', value: suggest ?? `Numer ${Math.max(0, ...nums) + 1}`, max: 120, ok: 'Utwórz' })
+  return title ? createProject(title) : null
+}
+// „+” i „Nowy projekt”: w darmowym utworze prowadzi do katalogu, a gdy utwór już jest – do planu.
+export function useNewProject() {
+  const nav = useNavigate(), toast = useToast(), free = useFree()
+  return async () => {
+    if (free) { nav(free.projectId ? planPath() : '/katalog'); return }
+    try { const p = await newSong(); if (p) nav(`/p/${p.id}`) } catch (e) { toast(errText(e), true) }
   }
+}
+
+export function TabBar() {
+  const newProject = useNewProject()
   const cls = ({ isActive }: { isActive: boolean }) => 'tab' + (isActive ? ' on' : '')
   return (
     <nav className="tabbar">

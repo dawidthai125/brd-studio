@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Plus, Trash2, Maximize2, Minimize2, Play, Pause, Square, Loader2, Lock, Minus } from 'lucide-react'
 import { listNotes, createNote, saveNote, deleteNote, getProjectLimits, buyProjectSlot, buyCloudProjectSlot, buyTrackSlots, limitError, NOTE_CHARS, type Note, type ProjectLimits } from '../lib/api'
 import { fmtTime } from '../lib/audio'
+import { useNavigate } from 'react-router-dom'
+import { planPath, useFree } from './free'
 import { ask, askText, errText, useData, useToast } from './ui'
 
 // ---------- ustawienia zapamiętane na urządzeniu ----------
@@ -84,6 +86,7 @@ type NotesApi = ReturnType<typeof useNotes>
 // Karta „Tekst” na ekranie projektu.
 export function LyricsCard({ projectId, api, activeId, setActiveId, onOpen }: { projectId: string; api: NotesApi; activeId: string | null; setActiveId: (id: string) => void; onOpen: () => void }) {
   const { notes, limits, bodyOf, edit, add, remove, rename, reloadLimits } = api
+  const free = useFree(), nav = useNavigate()
   const active = notes?.find((n) => n.id === activeId) ?? notes?.[0] ?? null
   const full = !!limits && (notes?.length ?? 0) >= limits.notes
   const body = active ? bodyOf(active) : ''
@@ -102,7 +105,7 @@ export function LyricsCard({ projectId, api, activeId, setActiveId, onOpen }: { 
         {!full && <button className="note-tab add" onClick={async () => { const n = await add(); if (n) setActiveId(n.id) }} aria-label="Nowy arkusz"><Plus size={16} />{notes?.length ? '' : 'Nowy arkusz'}</button>}
       </div>
       {full && <div className="row small muted" style={{ margin: '8px 0' }}><Lock size={14} /><span className="grow">Limit arkuszy w tym projekcie.</span>
-        <BuySlot projectId={projectId} kind="notes" cost={limits!.slotCost} onDone={reloadLimits} /></div>}
+        {free ? <button className="btn sm" onClick={() => nav(planPath(projectId))}>Zobacz plan</button> : <BuySlot projectId={projectId} kind="notes" cost={limits!.slotCost} onDone={reloadLimits} />}</div>}
       {active ? (
         <>
           <textarea className="input note-area" value={body} maxLength={NOTE_CHARS} placeholder="Wpisz albo wklej tekst zwrotek i refrenu…"

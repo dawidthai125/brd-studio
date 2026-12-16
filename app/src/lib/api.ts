@@ -4,6 +4,8 @@ export { BEAT_GEN } from './supabase'
 import { synthDemoBeat } from './audio'
 import { purchase, restore, IOS, SUB_ID } from './store'
 import { nativeSignIn, appleAuthCode, APPLE_AVAILABLE, LoginCancelled } from './social'
+import { deviceId } from './device'
+import { Capacitor } from '@capacitor/core'
 import { isLocal, localList, localSave, localUrl, localBlob, localDelete, localDeleteProject, localWipe, localPatch } from './local'
 
 export type AssetKind = 'beat' | 'take' | 'mix' | 'master'
@@ -172,16 +174,69 @@ export async function startDemo() { const s = load(); s.user = 'demo@brd.studio'
 export async function getSubscription(): Promise<Subscription> {
   if (DEMO) return load().sub
   // Bez sieci: ostatni znany stan subskrypcji (ważność i tak liczona od daty „until”); bez kopii – ekran „Brak internetu”.
-  const r = await cached('sub', async () => {
+  return toSub(await cached('sub', async () => {
     const { data, error } = await supabase!.from('subscriptions').select('status, trial_ends_at, current_period_end, auto_renew, plan').order('updated_at', { ascending: false }).limit(1)
     if (error && isOffline(error)) throw error
-    return data?.[0] ?? null
-  })
+    // Chwilowy błąd serwera to nie „brak subskrypcji” – paywall wyrzuciłby z projektu w trakcie pracy.
+    if (error) return cacheRead<SubRow>('sub') ?? null
+    return (data?.[0] as SubRow) ?? null
+  }))
+}
+type SubRow = { status: string; trial_ends_at: string | null; current_period_end: string | null; auto_renew: boolean | null; plan: string | null } | null
+function toSub(r: SubRow): Subscription {
   if (!r) return { active: false, status: 'none', until: null }
   const until = r.current_period_end ?? r.trial_ends_at
   const active = ['trial', 'active', 'grace'].includes(r.status) && !!until && new Date(until) > new Date()
   return { active, status: r.status === 'trial' ? 'trial' : active ? 'active' : 'expired', until, autoRenew: r.auto_renew !== false, plan: r.plan === 'yearly' ? 'yearly' : 'monthly' }
 }
+// ---------- darmowy utwór bez karty: jeden na osobę i telefon ----------
+// Pilnuje serwer (free_start, polityki plików i wyzwalacze). Aplikacja tylko pokazuje wynik; eksport i master wymagają subskrypcji.
+export interface FreeStatus { enabled: boolean; used: boolean; projectId: string | null }
+const FREE_OFF: FreeStatus = { enabled: false, used: false, projectId: null }
+const demoFreeKey = 'brd-demo-free-v1' // zostaje po usunięciu konta demo, tak jak na serwerze
+export async function getFreeStatus(): Promise<FreeStatus> {
+  if (DEMO) {
+    const s = load(), id = localStorage.getItem(demoFreeKey)
+    return { enabled: s.sub.status === 'none', used: !!id, projectId: s.projects.some((p) => p.id === id) ? id : null }
+  }
+  if (!Capacitor.isNativePlatform()) return FREE_OFF
+  return cached('free', async () => {
+    const { data, error } = await supabase!.rpc('free_status')
+    if (error && isOffline(error)) throw error
+    if (error) return cacheRead<FreeStatus>('free') ?? FREE_OFF
+    const d = data as { enabled: boolean; used: boolean; project_id: string | null }
+    return { enabled: !!d.enabled, used: !!d.used, projectId: d.project_id ?? null }
+  })
+}
+export async function startFreeSong(beat: Asset, title: string): Promise<Project> {
+  if (DEMO) {
+    const st = await getFreeStatus()
+    if (st.projectId) return (await getProject(st.projectId))!
+    if (!st.enabled || st.used) throw new Error(SLOT_ERR.free_used)
+    const p = await createProject(title); localStorage.setItem(demoFreeKey, p.id); await setProjectBeat(p.id, beat)
+    return (await getProject(p.id))!
+  }
+  const { data, error } = await supabase!.rpc('free_start', { p_beat: beat.id, p_title: title, p_device: await deviceId() })
+  if (error) throw new Error(/no_subscription/.test(error.message) ? 'Darmowy utwór nie jest teraz dostępny. Zobacz plan BRD Studio.' : limitError(error) ?? (isOffline(error) ? 'Brak połączenia z internetem.' : errMsg(error)))
+  changed(); return data as Project
+}
+// Krótki podgląd bitu z katalogu (ok. 30 s): tyle serwer wydaje bez subskrypcji.
+export async function beatPreviewUrl(a: Asset): Promise<string | null> {
+  if (DEMO || !isCatalog(a)) return assetUrl(a)
+  const { data, error } = await supabase!.storage.from('catalog').createSignedUrl('preview/' + a.storage_path.slice('catalog:'.length), 3600)
+  if (error) throw error
+  return data?.signedUrl ?? null
+}
+// Eksport, master i kopia: pytamy serwer za każdym razem. Bez sieci przechodzi tylko konto, które ostatnio miało ważną subskrypcję.
+export async function canExport(): Promise<'ok' | 'free' | 'offline'> {
+  if (DEMO) return load().sub.active ? 'ok' : 'free'
+  if (navigator.onLine) {
+    const { data, error } = await supabase!.rpc('my_subscription_active')
+    if (!error) return data === true ? 'ok' : 'free'
+  }
+  return toSub(cacheRead<SubRow>('sub') ?? null).active ? 'ok' : 'offline'
+}
+
 // Plan roczny: widoczny dopiero, gdy Dawid go włączy (app_config store.yearly_enabled) i produkt jest w sklepach.
 export interface PlanOffer { yearlyEnabled: boolean; yearlyPrice: number; monthlyPrice: number }
 export async function getPlanOffer(): Promise<PlanOffer> {
@@ -489,6 +544,11 @@ const SLOT_ERR: Record<string, string> = {
   limit_tracks: 'W tym projekcie nie ma już miejsca na kolejną ścieżkę. Dokup ścieżkę za 1 BRD Coin (działa we wszystkich projektach) albo usuń nieużywaną.',
   limit_masters_week: 'W tym tygodniu zrobiłeś już wszystkie mastery na koncie. Dokup 1 master za 1 BRD Coin albo poczekaj na odnowienie limitu.',
   limit_trial_projects: 'W okresie próbnym miks i master możesz zrobić w 2 projektach. Pełny dostęp masz po pierwszej płatności.',
+  free_used_device: 'Na tym telefonie powstał już darmowy utwór. Kolejne zrobisz w planie BRD Studio – pierwsze 3 dni są bez opłat.',
+  free_used: 'Darmowy utwór jest już wykorzystany. Kolejne zrobisz w planie BRD Studio – pierwsze 3 dni są bez opłat.',
+  free_beat_locked: 'W darmowym utworze bitu nie da się zmienić.',
+  bad_device: 'Nie udało się rozpoznać telefonu. Uruchom aplikację ponownie.',
+  no_beat: 'Ten bit nie jest już dostępny. Wybierz inny.',
   no_resets_left: 'Limit okresu próbnego można odnowić tylko raz.',
   limit_cloud_projects: 'Kopie w chmurze masz już w maksymalnej liczbie projektów. Dokup miejsce na kolejny projekt za 1 BRD Coin albo usuń kopie z innego projektu.',
 }
@@ -598,10 +658,13 @@ export async function getTrialStatus(): Promise<TrialStatus> {
     const t = demoTrial()
     return { trial: load().sub.status === 'trial', limit: 2, used: t.claims.filter((c) => !c.reset).length, projects: t.claims.map((c) => c.p), resetsLeft: Math.max(0, 1 - t.resets) }
   }
-  const { data, error } = await supabase!.rpc('trial_status')
-  if (error) throw error
-  return toTrial(data)
+  return cached('trial', async () => {
+    const { data, error } = await supabase!.rpc('trial_status')
+    if (error) throw error
+    return toTrial(data)
+  })
 }
+const keepTrial = (t: TrialStatus) => { const k = cacheKey('trial'); if (k) try { localStorage.setItem(k, JSON.stringify(t)) } catch { /* pełna pamięć */ } return t }
 // Odblokowuje miks i master w projekcie (w okresie próbnym zajmuje 1 z 2 miejsc).
 export async function trialClaim(projectId: string): Promise<TrialStatus> {
   if (DEMO) {
@@ -611,7 +674,7 @@ export async function trialClaim(projectId: string): Promise<TrialStatus> {
   }
   const { data, error } = await supabase!.rpc('trial_claim', { p_project: projectId })
   if (error) throw new Error(limitError(error) ?? errMsg(error))
-  return toTrial(data)
+  return keepTrial(toTrial(data))
 }
 export async function trialReset(): Promise<TrialStatus> {
   if (DEMO) {
@@ -620,7 +683,7 @@ export async function trialReset(): Promise<TrialStatus> {
   }
   const { data, error } = await supabase!.rpc('trial_reset')
   if (error) throw new Error(limitError(error) ?? errMsg(error))
-  changed(); return toTrial(data)
+  const t = keepTrial(toTrial(data)); changed(); return t
 }
 
 // ---------- ścieżki wokalu (główna + dodatkowe) ----------

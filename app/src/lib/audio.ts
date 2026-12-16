@@ -109,10 +109,12 @@ export interface MixSettings {
   delayDiv: DelayDiv
   double: number // dubel (podwojenie głównego wokalu) 0–0,6
   harmony: number // harmonie BRD TUNE 0–0,6
+  denoise: boolean // „Odszum wokal” (RNNoise w telefonie)
+  denoiseAmt: number // siła odszumiania 0–1
   bpm?: number | null // tempo bitu (nie zapisywane – z projektu albo z analizy)
 }
 export const defaultMix: MixSettings = { beatGain: 0.8, vocalGain: 1, vocalOffset: 0, polish: true, tune: false, tuneSpeed: 'natural', tuneKey: 'auto', duck: true, reverb: 0.12,
-  style: 'auto', delay: 0, delayDiv: '1/8', double: 0, harmony: 0 }
+  style: 'auto', delay: 0, delayDiv: '1/8', double: 0, harmony: 0, denoise: false, denoiseAmt: 0.8 }
 
 // Dodatkowa ścieżka w miksie (dubel, adliby, chórki, harmonie): gotowy bufor wyrównany do bitu.
 export interface MixExtra { buf: AudioBuffer; gain: number; pan: number; send: number; delay?: number }

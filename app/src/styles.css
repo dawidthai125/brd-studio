@@ -120,6 +120,9 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 24px;
 .step.done .bar { background: var(--ok); }
 .step.now { color: var(--text); }
 .step.now .bar { background: var(--grad); }
+.steps.mini { margin: 8px 0 0; gap: 4px; }
+.steps.mini .step { font-size: 10.5px; }
+.steps.mini .bar { height: 3px; margin-bottom: 3px; }
 .stage { scroll-margin-top: 12px; }
 .stage-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .stage-num { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 14px; background: var(--surface-2); color: var(--muted); flex: none; }
@@ -132,6 +135,8 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 24px;
 .wave { display: flex; align-items: center; gap: 2px; height: 64px; position: relative; }
 .wave i { flex: 1; background: #3a3a52; border-radius: 2px; min-height: 2px; }
 .wave i.on { background: #FF6A4D; }
+.wave.seek { cursor: pointer; touch-action: manipulation; }
+.wave.seek i { pointer-events: none; }
 .rec-wrap { display: flex; flex-direction: column; align-items: center; padding: 8px 0 4px; }
 .rec-btn { width: 92px; height: 92px; border-radius: 50%; border: 4px solid #fff; display: grid; place-items: center; transition: transform .1s; }
 .rec-btn .core { width: 70px; height: 70px; border-radius: 50%; background: var(--rec); transition: all .2s; }

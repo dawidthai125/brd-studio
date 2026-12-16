@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { App as CapApp } from '@capacitor/app'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { planPath, useFree } from '../components/free'
 import { Crown, LogOut, Shield, FileText, Trash2, ChevronRight, Plus, Minus, Gauge } from 'lucide-react'
 import { perfTracks, type PerfResult } from '../lib/audio'
 import { clipSupport } from '../lib/clip'
@@ -25,6 +26,8 @@ const zl = (v: number) => v.toFixed(2).replace('.', ',') + ' zł'
 
 export default function Account() {
   const toast = useToast()
+  const nav = useNavigate()
+  const free = useFree()
   const [user] = useData(currentUser)
   const [sub] = useData(getSubscription)
   const appVer = useAppVersion()
@@ -61,7 +64,13 @@ export default function Account() {
       <TopBar title="Konto" right={<span />} />
       <DemoBanner />
 
-      <>
+      {free ? (
+        <div className="card">
+          <div style={{ fontWeight: 800, fontSize: 18 }}>Darmowy utwór: {free.projectId ? 'w projektach' : 'czeka na Ciebie'}</div>
+          <p className="small muted" style={{ margin: '4px 0 12px' }}>Bez karty masz jeden utwór: bit z katalogu, nagranie i miks. Eksport, master, własne bity i kolejne numery są w planie BRD Studio. Pierwsze 3 dni bez opłat.</p>
+          <button className="btn primary block" onClick={() => nav(planPath())}><Crown size={18} />Zobacz plan</button>
+        </div>
+      ) : <>
       <div className="card" style={{ background: 'var(--grad)', border: 0, color: '#fff' }}>
         <div className="small" style={{ fontWeight: 700, opacity: 0.85 }}>BRD Coins</div>
         <div style={{ fontSize: 48, fontWeight: 850, letterSpacing: '-0.03em', lineHeight: 1.1 }}>{bal ?? '–'}</div>
@@ -89,7 +98,7 @@ export default function Account() {
         ))}
       </div>
 
-      </>
+      </>}
 
       <div className="section-title">Subskrypcja</div>
       <div className="list-item">

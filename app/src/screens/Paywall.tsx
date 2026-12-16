@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Mic, SlidersHorizontal, Sparkles, Wand2, Check, Disc3, FileText } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { ChevronLeft, Mic, SlidersHorizontal, Sparkles, Wand2, Check, Disc3, FileText } from 'lucide-react'
 import { startTrial, signOut, restorePurchases, getPlanOffer, BEAT_GEN, type Plan } from '../lib/api'
 import { PurchaseCancelled } from '../lib/store'
 import DeleteAccount from '../components/DeleteAccount'
@@ -15,7 +15,9 @@ const features = [
   { ic: Sparkles, t: '5 BRD Coins co miesiąc', d: BEAT_GEN ? '1 moneta = 1 bit z opisu albo dodatkowe miejsce w projekcie.' : '1 moneta = dodatkowy arkusz tekstu w projekcie albo dodatkowy master dla konta.' },
 ]
 
-export default function Paywall() {
+// backTo: paywall otwarty z darmowego utworu – można wrócić bez kupowania.
+export default function Paywall({ backTo }: { backTo?: string }) {
+  const nav = useNavigate()
   const toast = useToast()
   const [busy, setBusy] = useState<'buy' | 'restore' | null>(null)
   const [offer] = useData(getPlanOffer)
@@ -33,8 +35,10 @@ export default function Paywall() {
   }
   return (
     <div className="hero" style={{ paddingTop: 'calc(var(--top) + 24px)' }}>
+      {backTo && <button className="btn ghost sm" style={{ alignSelf: 'flex-start', marginBottom: 12, paddingLeft: 4 }} onClick={() => nav(backTo, { replace: true })}><ChevronLeft size={20} />Wróć</button>}
       <Wordmark size={20} />
       <h1 style={{ fontSize: 32, marginTop: 28 }}>Wszystko, czego<br />potrzebujesz do <span className="grad-text">numeru</span></h1>
+      {backTo && <p className="muted" style={{ margin: '0 0 4px' }}>Darmowy utwór zostaje w aplikacji. Z planem wyeksportujesz go, zrobisz master i zaczniesz kolejne numery.</p>}
       <div style={{ margin: '8px 0 20px' }}>
         {features.map(({ ic: Ic, t, d }) => (
           <div className="feature" key={t}>

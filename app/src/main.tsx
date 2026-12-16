@@ -1,12 +1,14 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { HashRouter, Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
 import './styles.css'
-import { changed, currentUser, getSubscription, onAuth, onChange, OfflineError, BEAT_GEN, updateRequired, type Subscription } from './lib/api'
+import { changed, currentUser, getFreeStatus, getSubscription, onAuth, onChange, OfflineError, BEAT_GEN, updateRequired, type FreeStatus, type Subscription } from './lib/api'
 import { Capacitor } from '@capacitor/core'
 import { App as CapApp } from '@capacitor/app'
 import { initStore } from './lib/store'
 import { TabBar, ToastProvider, LogoIcon } from './components/ui'
+import { FreeCtx } from './components/free'
+import { blockAudioCapture } from './lib/capture'
 import { BackButton } from './components/BackButton'
 import Login from './screens/Login'
 import Paywall from './screens/Paywall'
@@ -18,13 +20,20 @@ import Studio from './screens/Studio'
 import Account from './screens/Account'
 import Legal from './screens/Legal'
 
-type Gate = { state: 'loading' } | { state: 'out' } | { state: 'offline' } | { state: 'update' } | { state: 'in'; sub: Subscription }
+type Gate = { state: 'loading' } | { state: 'out' } | { state: 'offline' } | { state: 'update' } | { state: 'in'; sub: Subscription; free: FreeStatus | null }
 
 const PLATFORM = Capacitor.getPlatform()
 const STORE_URL = PLATFORM === 'ios' ? 'https://apps.apple.com/app/id6843141099' : 'https://play.google.com/store/apps/details?id=pl.brdstudio.app'
 async function mustUpdate(): Promise<boolean> {
   if (!Capacitor.isNativePlatform()) return false
   try { return await updateRequired(PLATFORM, Number((await CapApp.getInfo()).build) || 0) } catch { return false }
+}
+
+// Ekran planu: w darmowym utworze paywall ze strzałką „Wstecz”, po zakupie powrót tam, skąd ktoś przyszedł.
+function Plan({ full }: { full: boolean }) {
+  const from = useSearchParams()[0].get('from') ?? ''
+  const back = from.startsWith('/p/') ? from : '/'
+  return full ? <Navigate to={back} replace /> : <Paywall backTo={back} />
 }
 
 function App() {
@@ -37,7 +46,8 @@ function App() {
         const u = await currentUser()
         if (!u) return setGate({ state: 'out' })
         initStore(changed)
-        setGate({ state: 'in', sub: await getSubscription() })
+        const sub = await getSubscription()
+        setGate({ state: 'in', sub, free: !sub.active && sub.status === 'none' ? await getFreeStatus() : null })
       } catch (e) {
         // Bez internetu nie pokazuj paywalla ani logowania – poczekaj na sieć.
         if (e instanceof OfflineError) setGate((g) => (g.state === 'in' ? g : { state: 'offline' }))
@@ -51,6 +61,10 @@ function App() {
     window.addEventListener('online', online)
     return () => { a(); b(); window.removeEventListener('online', online) }
   }, [])
+
+  // Darmowy utwór: konto bez subskrypcji, które jeszcze go nie zrobiło albo ma go w projektach.
+  const free = gate.state === 'in' && !gate.sub.active && gate.free?.enabled && (!gate.free.used || gate.free.projectId) ? gate.free : null
+  useEffect(() => { if (gate.state === 'in') blockAudioCapture(!!free) }, [gate.state, !!free]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Regulamin i prywatność są dostępne zawsze, także przed zalogowaniem i na paywallu.
   if (path === '/regulamin' || path === '/prywatnosc') return <div className="app"><Legal /></div>
@@ -72,20 +86,21 @@ function App() {
     </div></div>
   )
   if (gate.state === 'out') return <div className="app"><Login /></div>
-  if (!gate.sub.active) return <div className="app"><Paywall /></div>
+  if (!gate.sub.active && !free) return <div className="app"><Paywall /></div>
 
   return (
-    <div className="app">
+    <FreeCtx.Provider value={free}><div className="app">
       <Routes>
         <Route path="/" element={<><Projects /><TabBar /></>} />
         <Route path="/bity" element={<><Beats /><TabBar /></>} />
         <Route path="/katalog" element={<><Catalog /><TabBar /></>} />
-        {BEAT_GEN && <Route path="/generuj" element={<><Generate /><TabBar /></>} />}
+        {BEAT_GEN && !free && <Route path="/generuj" element={<><Generate /><TabBar /></>} />}
         <Route path="/konto" element={<><Account /><TabBar /></>} />
         <Route path="/p/:id" element={<Studio />} />
+        <Route path="/plan" element={<Plan full={!free} />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    </div>
+    </div></FreeCtx.Provider>
   )
 }
 

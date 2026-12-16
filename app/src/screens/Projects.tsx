@@ -2,8 +2,10 @@ import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Disc3, Mic, ChevronRight, Plus, FolderOpen, Loader2 } from 'lucide-react'
 import { importProject } from '../lib/backup'
-import { listProjects, createProject } from '../lib/api'
-import { DemoBanner, TopBar, useData, useToast, errText } from '../components/ui'
+import { listAssets, listProjects } from '../lib/api'
+import { STAGES, stageClass, stagesDone } from '../lib/stage'
+import { planPath, useFree } from '../components/free'
+import { DemoBanner, TopBar, useData, useNewProject, useToast, errText } from '../components/ui'
 
 function ago(iso: string) {
   const t = new Date(iso), m = Math.floor((Date.now() - t.getTime()) / 60000)
@@ -21,7 +23,9 @@ export default function Projects() {
   const nav = useNavigate()
   const toast = useToast()
   const [projects, , loading] = useData(listProjects)
-  const add = async () => { try { const p = await createProject('Nowy numer'); nav(`/p/${p.id}`) } catch (e) { toast(errText(e), true) } }
+  const [assets] = useData(() => listAssets({}))
+  const free = useFree()
+  const add = useNewProject()
   const file = useRef<HTMLInputElement>(null)
   const [importing, setImporting] = useState<string | null>(null)
   const onImport = async (f?: File) => {
@@ -44,22 +48,28 @@ export default function Projects() {
         <div className="empty">
           <div className="big"><Mic size={32} /></div>
           <div style={{ fontWeight: 800, fontSize: 20, color: 'var(--text)' }}>Pierwszy numer czeka</div>
-          <p>Wybierz bit, nagraj wokal, zmiksuj i zrób master. Wszystko w jednym projekcie.</p>
-          <button className="btn primary" onClick={add}><Plus size={20} />Nowy projekt</button>
+          <p>{free ? 'Wybierz bit z katalogu, nagraj wokal i zmiksuj. Jeden utwór zrobisz bez karty.' : 'Wybierz bit, nagraj wokal, zmiksuj i zrób master. Wszystko w jednym projekcie.'}</p>
+          <button className="btn primary" onClick={() => void add()}>{free ? <><Disc3 size={20} />Wybierz bit</> : <><Plus size={20} />Nowy projekt</>}</button>
         </div>
       )}
       <input ref={file} type="file" accept=".brdproj,application/zip,application/octet-stream" hidden onChange={(e) => void onImport(e.target.files?.[0])} />
-      <button className="btn ghost sm" style={{ marginBottom: 8 }} disabled={!!importing} onClick={() => file.current?.click()}>
-        {importing ? <><Loader2 size={16} className="spin" />{importing}…</> : <><FolderOpen size={16} />Wczytaj kopię projektu</>}</button>
+      {free?.projectId && <button className="card" style={{ width: '100%', textAlign: 'left', marginTop: 0, marginBottom: 12 }} onClick={() => nav(planPath())}>
+        <div style={{ fontWeight: 700 }}>To Twój darmowy utwór</div>
+        <div className="small muted">Eksport, master i kolejne numery są w planie BRD Studio. Pierwsze 3 dni bez opłat.</div>
+      </button>}
+      {!free && <button className="btn ghost sm" style={{ marginBottom: 8 }} disabled={!!importing} onClick={() => file.current?.click()}>
+        {importing ? <><Loader2 size={16} className="spin" />{importing}…</> : <><FolderOpen size={16} />Wczytaj kopię projektu</>}</button>}
       {projects?.map((p) => {
-        const step = (p.beat_asset_id || p.catalog_beat_id) ? 'Bit wybrany' : 'Wybierz bit'
+        const done = stagesDone(p, assets ?? [])
         return (
           <button key={p.id} className="list-item" style={{ width: '100%', textAlign: 'left' }} onClick={() => nav(`/p/${p.id}`)}>
             <div className={'thumb' + ((p.beat_asset_id || p.catalog_beat_id) ? ' grad' : '')}><Disc3 size={24} color={(p.beat_asset_id || p.catalog_beat_id) ? '#fff' : 'var(--dim)'} /></div>
             <div className="grow">
               <div className="item-title ellipsis">{p.title}</div>
               <div className="item-sub">{[p.bpm && `${Math.round(p.bpm)} BPM`, p.musical_key, ago(p.updated_at)].filter(Boolean).join(' · ')}</div>
-              <div style={{ marginTop: 6 }}><span className={'tag' + ((p.beat_asset_id || p.catalog_beat_id) ? ' ok' : ' warn')}>{step}</span></div>
+              {assets && <div className="steps mini" role="img" aria-label={done.every(Boolean) ? 'Gotowe' : `Następny krok: ${STAGES[done.findIndex((d) => !d)]}`}>
+                {STAGES.map((s, i) => <div key={s} className={'step ' + stageClass(done, i)}><div className="bar" />{s}</div>)}
+              </div>}
             </div>
             <ChevronRight size={20} color="var(--dim)" />
           </button>

@@ -9,10 +9,12 @@ android {
 
 dependencies {
     implementation project(':capacitor-app')
+    implementation project(':capacitor-device')
     implementation project(':capacitor-filesystem')
     implementation project(':capacitor-share')
     implementation project(':capgo-capacitor-social-login')
     implementation project(':capgo-native-purchases')
+    implementation project(':capacitor-secure-storage-plugin')
 
 }
 

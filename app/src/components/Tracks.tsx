@@ -12,20 +12,20 @@ const ROLE_HINT: Record<TrackRole, string> = {
   harmony: 'Drugi głos w refrenie', other: 'Dowolna dodatkowa ścieżka',
 }
 
-export function TrackChips({ projectId, tracks, cur, setCur, limit, cost, onAdd, onBought }: {
+export function TrackChips({ projectId, tracks, cur, setCur, limit, cost, onAdd, onBought, onLocked }: {
   projectId: string; tracks: Track[]; cur: string; setCur: (id: string) => void; limit: number; cost: number
-  onAdd: (role: TrackRole) => Promise<void>; onBought: () => void
+  onAdd: (role: TrackRole) => Promise<void>; onBought: () => void; onLocked?: () => void // darmowy utwór: dodatkowe ścieżki są w planie
 }) {
   const [open, setOpen] = useState(false)
   const used = tracks.length + 1
   const full = used >= limit
   return (
     <>
-      <div className="row small" style={{ marginBottom: 8 }}><span className="grow muted">Nagrywasz na ścieżkę</span><span className="dim">{used}/{limit} ścieżek</span></div>
+      <div className="row small" style={{ marginBottom: 8 }}><span className="grow muted">Nagrywasz na ścieżkę</span>{!onLocked && <span className="dim">{used}/{limit} ścieżek</span>}</div>
       <div className="note-tabs" style={{ marginBottom: 10 }}>
         <button className={'note-tab' + (cur === MAIN_TRACK ? ' on' : '')} onClick={() => setCur(MAIN_TRACK)}>Główny wokal</button>
         {tracks.map((t) => <button key={t.id} className={'note-tab' + (cur === t.id ? ' on' : '')} onClick={() => setCur(t.id)}>{t.name}</button>)}
-        <button className="note-tab add" onClick={() => setOpen(true)} aria-label="Nowa ścieżka"><Plus size={16} /></button>
+        <button className="note-tab add" onClick={() => (onLocked ? onLocked() : setOpen(true))} aria-label="Nowa ścieżka"><Plus size={16} /></button>
       </div>
       <Sheet open={open} onClose={() => setOpen(false)}>
         <h2 style={{ margin: '0 0 6px', fontSize: 20 }}>Nowa ścieżka wokalu</h2>
