@@ -13,6 +13,8 @@
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
+        <!-- Tło za paskami systemowymi na WebView starszym niż 140 (SystemBars maluje nim okno); to samo co backgroundColor w capacitor.config.ts. -->
+        <item name="android:windowBackground">#0A0A0F</item>
     </style>
 
 
