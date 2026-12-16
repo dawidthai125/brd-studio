@@ -9,4 +9,6 @@ export function stagesDone(p: Pick<Project, 'id' | 'beat_asset_id' | 'catalog_be
   const master = own.some((a) => a.kind === 'master')
   return [!!(p.beat_asset_id || p.catalog_beat_id), take, master || localStorage.getItem(mixDoneKey(p.id)) === '1', master]
 }
+// Lista projektów: gotowy master = projekt skończony, także gdy nagrania są tylko na innym telefonie.
+export const stagesForList = (done: boolean[]) => (done[3] ? done.map(() => true) : done)
 export const stageClass = (done: boolean[], i: number) => (done[i] ? 'done' : i === done.findIndex((d) => !d) ? 'now' : '')

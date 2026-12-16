@@ -130,7 +130,7 @@ export default function Studio() {
   useEffect(() => localStorage.setItem(mixKey(id), JSON.stringify(mix)), [id, mix])
   // Cofnij w miksie: pamiętamy poprzednie wartości tylko tych pól, które ktoś ruszył ręcznie. Automatyczne zmiany (balans, styl Auto)
   // nie trafiają na listę. Przeciąganie suwaka to jeden krok.
-  type UndoStep = { key: string; at: number; mix?: Partial<MixSettings>; track?: { id: string; patch: Partial<Track> } }
+  type UndoStep = { key: string; at: number; mix?: Partial<MixSettings>; manualOf?: string; track?: { id: string; patch: Partial<Track> } }
   const undoList = useRef<UndoStep[]>([])
   const [undoCount, setUndoCount] = useState(0)
   const remember = (step: Omit<UndoStep, 'at'>) => {
@@ -140,11 +140,11 @@ export default function Studio() {
     setUndoCount(l.length)
   }
   const pickMix = (keys: (keyof MixSettings)[]) => Object.fromEntries(keys.map((k) => [k, mix[k]])) as Partial<MixSettings>
-  const editMix = (next: MixSettings) => {
+  const editMix = (next: MixSettings, manualOf?: string) => {
     const keys = (Object.keys(next) as (keyof MixSettings)[]).filter((k) => next[k] !== mix[k])
     if (!keys.length) return
     // zmiana stylu pociąga za sobą efekty (także te dobierane przez Auto chwilę później)
-    remember({ key: keys.join(), mix: pickMix(keys.includes('style') ? ['style', 'reverb', 'delay', 'delayDiv', 'double', 'harmony'] : keys) })
+    remember({ key: keys.join(), mix: pickMix(keys.includes('style') ? ['style', 'reverb', 'delay', 'delayDiv', 'double', 'harmony'] : keys), manualOf })
     setMix(next)
   }
   // tempo bitu: z opisu projektu albo z analizy (delay do tempa)
@@ -154,16 +154,43 @@ export default function Studio() {
   const vocalMix = { ...mix, bpm }
   // Ostatni komunikat po zapisie nagrania – auto-balans dokleja się do niego zamiast go zasłonić (np. ostrzeżenie o przesterze).
   const lastSaveMsg = useRef<{ msg: string; at: number } | null>(null)
+  // Głośność wokalu należy do podejścia, a mix.vocalGain jest jeden na projekt: przy zmianie głównego podejścia zapamiętaj
+  // ją dla poprzedniego i oddaj zapamiętaną dla nowego. Bez zapisu (albo po zmianie Wygładzenia / ściszania) policzy ją auto-balans.
+  const autoKey = (tid: string) => mixKey(id) + '-auto-' + tid
+  // Suwak Wokal ruszony ręcznie = nie przeliczaj go sam przy przełączaniu Wygładzenia / ściszania bitu.
+  const manualKey = (tid: string) => mixKey(id) + '-manual-' + tid
+  useEffect(() => {
+    const tid = mainTake?.id
+    if (!tid) return
+    const ownerKey = mixKey(id) + '-gain-take', gainKey = (t: string) => mixKey(id) + '-gain-' + t
+    const owner = localStorage.getItem(ownerKey)
+    if (owner === tid) return
+    localStorage.setItem(ownerKey, tid)
+    if (!owner) return // projekt sprzed tej zmiany: obecna głośność zostaje przy obecnym podejściu
+    const sig = `${mix.polish}|${mix.duck}`
+    localStorage.setItem(gainKey(owner), JSON.stringify({ g: mix.vocalGain, sig }))
+    // cofanie nie może przenieść głośności z poprzedniego podejścia na to
+    undoList.current = undoList.current.flatMap((u) => {
+      if (!u.mix || !('vocalGain' in u.mix)) return [u]
+      const { vocalGain: _, ...rest } = u.mix
+      return Object.keys(rest).length ? [{ ...u, mix: rest }] : []
+    })
+    setUndoCount(undoList.current.length)
+    const manual = !!localStorage.getItem(manualKey(tid))
+    const saved = JSON.parse(localStorage.getItem(gainKey(tid)) ?? 'null') as { g: number; sig: string } | null
+    if (saved && (manual || (localStorage.getItem(autoKey(tid)) && saved.sig === sig))) setMix((m) => ({ ...m, vocalGain: saved.g }))
+    else if (!manual) localStorage.removeItem(autoKey(tid))
+  }, [mainTake?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   // Auto-balans: przy pierwszym użyciu podejścia ustaw wokal ~3 dB nad bitem (suwak dalej do ręcznej korekty).
   useEffect(() => {
     if (!vocBuf || !beatBuf || !mainTake || mainComp?.sig !== mainSig) return // bufor jeszcze z poprzedniego podejścia
-    const k = mixKey(id) + '-auto-' + mainTake.id
+    const k = autoKey(mainTake.id)
     if (localStorage.getItem(k)) return
     localStorage.setItem(k, '1')
     const chs = (b: AudioBuffer) => Array.from({ length: b.numberOfChannels }, (_, i) => b.getChannelData(i))
     const tid = mainTake.id
     void vocalAfterChain(vocBuf, mix.polish).then((v) => {
-    if (tid !== mainTakeId.current) return
+    if (tid !== mainTakeId.current) { localStorage.removeItem(k); return } // niepoliczone – wróci przy następnym wyborze
     // mierzone po „Wygładzeniu” (kompresor działa różnie zależnie od głosu – stała poprawka nie wystarczała)
     // przy duckingu bit pod wokalem jest ciszej – cel +3 dB liczony względem ściszonego bitu
     const beatUnderVocal = mix.beatGain * (mix.duck ? Math.pow(10, DUCK_DB / 20) : 1)
@@ -181,10 +208,8 @@ export default function Studio() {
     toast(prev ? `${prev} ${note}` : note, quiet)
     }).catch(() => {})
   }, [vocBuf, beatBuf, mainTake?.id, mix.polish, mix.duck]) // eslint-disable-line react-hooks/exhaustive-deps
-  // Suwak Wokal ruszony ręcznie = nie przeliczaj go sam przy przełączaniu Wygładzenia / ściszania bitu.
-  const manualKey = (tid: string) => mixKey(id) + '-manual-' + tid
   const toggleAuto = (patch: Partial<MixSettings>) => {
-    if (mainTake && !localStorage.getItem(manualKey(mainTake.id))) localStorage.removeItem(mixKey(id) + '-auto-' + mainTake.id)
+    if (mainTake && !localStorage.getItem(manualKey(mainTake.id))) localStorage.removeItem(autoKey(mainTake.id))
     // głośność wokalu przeliczy się po tym sama, więc cofnięcie przywraca ją razem z przełącznikiem
     remember({ key: Object.keys(patch).join(), mix: pickMix([...(Object.keys(patch) as (keyof MixSettings)[]), 'vocalGain']) })
     setMix((m) => ({ ...m, ...patch }))
@@ -713,6 +738,10 @@ export default function Studio() {
     if (step.track) { if (tracks.some((t) => t.id === step.track!.id)) changeTrack(step.track.id, step.track.patch); return }
     if ('tune' in step.mix! || 'denoise' in step.mix!) stopPlay()
     if (step.mix!.style) prevStyle.current = step.mix!.style // powrót na Auto ma oddać zapamiętane suwaki, a nie dobierać je od nowa
+    // cofnięty pierwszy ręczny ruch suwaka Wokal = głośność znowu dobiera automat
+    if (step.manualOf) localStorage.removeItem(manualKey(step.manualOf))
+    // krok z innego podejścia nie ma już głośności wokalu – przelicz ją dla obecnego
+    if (('polish' in step.mix! || 'duck' in step.mix!) && !('vocalGain' in step.mix!) && mainTake && !localStorage.getItem(manualKey(mainTake.id))) localStorage.removeItem(autoKey(mainTake.id))
     setMix((m) => ({ ...m, ...step.mix }))
   }
   const removeTrack = async (t: Track) => { try { await deleteTrack(t, allTakes); undoList.current = undoList.current.filter((u) => u.track?.id !== t.id); setUndoCount(undoList.current.length); if (curTrack === t.id) setCurTrack(MAIN_TRACK); reloadTracks() } catch (e) { toast(errText(e), true) } }
@@ -851,7 +880,7 @@ export default function Studio() {
         </div>
         {vocal && <div style={{ marginBottom: 12 }}><Wave data={beatPeaks} progress={progress} height={40} dur={songDur} onSeek={seekTo} />{timeRow}</div>}
         <div className="slider-row"><span className="small muted">Bit</span><input type="range" min={0} max={1.2} step={0.01} value={mix.beatGain} onChange={(e) => editMix({ ...mix, beatGain: +e.target.value })} /><span className="small">{Math.round(mix.beatGain * 100)}</span></div>
-        <div className="slider-row"><span className="small muted">Wokal</span><input type="range" min={0} max={VOCAL_GAIN_MAX} step={0.01} value={mix.vocalGain} onChange={(e) => { if (mainTake) localStorage.setItem(manualKey(mainTake.id), '1'); editMix({ ...mix, vocalGain: +e.target.value }) }} /><span className="small">{Math.round(mix.vocalGain * 100)}</span></div>
+        <div className="slider-row"><span className="small muted">Wokal</span><input type="range" min={0} max={VOCAL_GAIN_MAX} step={0.01} value={mix.vocalGain} onChange={(e) => { const first = mainTake && !localStorage.getItem(manualKey(mainTake.id)) ? mainTake.id : undefined; if (first) localStorage.setItem(manualKey(first), '1'); editMix({ ...mix, vocalGain: +e.target.value }, first) }} /><span className="small">{Math.round(mix.vocalGain * 100)}</span></div>
         <div className="slider-row"><span className="small muted">Przesunięcie</span><input type="range" min={-0.3} max={0.3} step={0.005} value={mix.vocalOffset} onChange={(e) => editMix({ ...mix, vocalOffset: +e.target.value })} /><span className="small">{Math.round(mix.vocalOffset * 1000)}ms</span></div>
         <div className="row" style={{ marginTop: 14 }}><div className="grow"><div style={{ fontWeight: 700 }}>Odszum wokal {cleaning && <Loader2 size={14} className="spin" style={{ verticalAlign: -2 }} />}</div>
           <div className="small muted">{cleaning ? `Usuwam szum… ${Math.round(cleanP * 100)}%` : 'Szum pokoju, wentylator, komputer. Przy śpiewie posłuchaj, czy nie ucina cichych końcówek.'}</div></div>
@@ -895,7 +924,7 @@ export default function Studio() {
         <div className="stage-head"><span className={'stage-num ' + stepCls(3)}>{done[3] ? <Check size={16} /> : 4}</span><h2>Master</h2></div>
         <p className="muted small" style={{ marginTop: 0 }}>Barwa, kompresja i limiter. Wyrównana głośność, bez przesterów na szczytach.</p>
         {free ? <button className="btn primary block" disabled={!done[1]} onClick={() => nav(planPath(id))}><Lock size={18} />Zrób master</button> : <>
-        <div className="seg" style={{ marginBottom: 12 }}>
+        <div className="seg loud" style={{ marginBottom: 12 }}>
           <button className={loud === 'stream' ? 'on' : ''} onClick={() => setLoud('stream')}>Streaming · -14 LUFS</button>
           <button className={loud === 'club' ? 'on' : ''} onClick={() => setLoud('club')}>Głośno · -11 LUFS</button>
         </div>

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Disc3, Mic, ChevronRight, Plus, FolderOpen, Loader2 } from 'lucide-react'
 import { importProject } from '../lib/backup'
 import { listAssets, listProjects } from '../lib/api'
-import { STAGES, stageClass, stagesDone } from '../lib/stage'
+import { STAGES, stageClass, stagesDone, stagesForList } from '../lib/stage'
 import { planPath, useFree } from '../components/free'
 import { DemoBanner, TopBar, useData, useNewProject, useToast, errText } from '../components/ui'
 
@@ -60,7 +60,7 @@ export default function Projects() {
       {!free && <button className="btn ghost sm" style={{ marginBottom: 8 }} disabled={!!importing} onClick={() => file.current?.click()}>
         {importing ? <><Loader2 size={16} className="spin" />{importing}…</> : <><FolderOpen size={16} />Wczytaj kopię projektu</>}</button>}
       {projects?.map((p) => {
-        const done = stagesDone(p, assets ?? [])
+        const done = stagesForList(stagesDone(p, assets ?? []))
         return (
           <button key={p.id} className="list-item" style={{ width: '100%', textAlign: 'left' }} onClick={() => nav(`/p/${p.id}`)}>
             <div className={'thumb' + ((p.beat_asset_id || p.catalog_beat_id) ? ' grad' : '')}><Disc3 size={24} color={(p.beat_asset_id || p.catalog_beat_id) ? '#fff' : 'var(--dim)'} /></div>
