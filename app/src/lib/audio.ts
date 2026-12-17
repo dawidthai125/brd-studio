@@ -352,7 +352,8 @@ const WORKLET = `class BrdRec extends AudioWorkletProcessor {
     const ch = inputs[0] && inputs[0][0]
     if (this.on && ch) {
       if (!this.n) this.at = currentFrame
-      if (this.n + ch.length > this.buf.length) { this.flush(); this.at = currentFrame }
+      // Przerwa w wejściu (blok bez kanału): nowa paczka, inaczej reszta bieżącej trafiłaby za wcześnie
+      if (this.n + ch.length > this.buf.length || currentFrame !== this.at + this.n) { this.flush(); this.at = currentFrame }
       this.buf.set(ch, this.n); this.n += ch.length
     }
     return true
