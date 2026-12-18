@@ -748,7 +748,25 @@ export default function Studio() {
   const trackLimit = notesApi.limits?.tracks ?? 4
   const curTakes = takesOf(curTrack)
   const curBase = curTrack === MAIN_TRACK ? mainTake : trackBase(curTrack)
-  const setBase = (t: Asset) => { if (curTrack === MAIN_TRACK) { setMainId(t.id); localStorage.setItem(mainKey(id), t.id) } else { localStorage.setItem(baseKey(curTrack), t.id); setBaseTick((x) => x + 1) } }
+  // Gwiazdka w trakcie odsłuchu miksu: gdy nowe podejście (z efektami) jest gotowe, miks gra dalej od tego samego miejsca już z nim.
+  const swapOnReady = useRef<number | null>(null)
+  const setBase = (t: Asset) => {
+    if (t.id === curBase?.id) return
+    if (playing === 'mix' && !looping) swapOnReady.current = performance.now()
+    if (curTrack === MAIN_TRACK) { setMainId(t.id); localStorage.setItem(mainKey(id), t.id) } else { localStorage.setItem(baseKey(curTrack), t.id); setBaseTick((x) => x + 1) }
+  }
+  const vocalReady = !!vocal && mainComp?.sig === mainSig && (!mix.denoise || cleanReady) && (!mix.tune || tuneReady)
+  const extrasReady = activeTracks.every((t) => !trackSig(t.id).replace(/\+/g, '') || procCache.current.has(procKey(t.id))) && (!harmKey || procCache.current.has(harmKey))
+  useEffect(() => {
+    const since = swapOnReady.current
+    if (since == null) return
+    if (playing !== 'mix' || looping) { swapOnReady.current = null; return }
+    if (!vocalReady) return
+    // harmonie i dodatkowe ścieżki liczą się dłużej – czekamy na nie najwyżej 4 s
+    if (!extrasReady && performance.now() - since < 4000) { const tm = setTimeout(() => setProcTick((x) => x + 1), 500); return () => clearTimeout(tm) }
+    swapOnReady.current = null
+    playFrom('mix', player.current.position())
+  }, [vocal, vocalReady, extrasReady, procTick, playing, looping]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (project === null) return <div className="screen no-tabs"><TopBar title="Projekt" back /><div className="empty">Nie ma takiego projektu.</div></div>
 
