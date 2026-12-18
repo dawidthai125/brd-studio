@@ -1,4 +1,5 @@
 import { removeBleed } from './bleed'
+import { fillDropouts } from './dropout'
 import { clipStats, hasClip, isClipped } from './levels'
 import { vocalEq } from './spectrum'
 import { delaySeconds, type DelayDiv, type VocalStyle } from './tracks'
@@ -437,6 +438,7 @@ export class Recorder {
   bleedDb = 0 // o ile dB stłumiono bit, który przeniknął z głośnika do mikrofonu (0 = nie było potrzeby)
   clipAt = 0 // czas (performance.now) ostatniego wykrytego przesteru podczas nagrywania
   clipped = false // czy w zapisanym nagraniu jest wyraźny przester
+  dropouts = 0 // ile dziur w wejściu mikrofonu wypełniono w ostatnim nagraniu
 
   async open() { await this.cap.open() }
 
@@ -491,6 +493,7 @@ export class Recorder {
     this.stopSources()
     let pcm = await this.cap.stop(this.t0Frame)
     const c = audioCtx()
+    this.dropouts = fillDropouts(pcm, c.sampleRate) // zera z systemu przy nagrywarce ekranu (S23, 39 ms)
     this.bleedDb = 0
     this.clipped = isClipped(clipStats(pcm)) // przed usuwaniem bitu: liczy się to, co wpadło do mikrofonu
     if (removeBleedOn() && this.beatRef && pcm.length > c.sampleRate) {
