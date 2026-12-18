@@ -306,6 +306,10 @@ export default function Studio() {
     if (h) { out.push({ buf: h, gain: mix.harmony * 1.1, pan: -0.45, send: 1.4 }); out.push({ buf: h, gain: mix.harmony * 0.9, pan: 0.45, send: 1.4, delay: 0.012 }) }
     return out
   }, [procTick, procSig, tracks, mix.harmony]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Liczone razem z `extras`: bufor trafia do procCache chwilę przed odświeżeniem listy i sprawdzanie samego cache
+  // przy gwiazdce w trakcie odsłuchu potrafiło puścić miks bez harmonii (S23, 1 na 20 przełączeń).
+  const extrasReady = useMemo(() => activeTracks.every((t) => !trackSig(t.id).replace(/\+/g, '') || procCache.current.has(procKey(t.id))) && (!harmKey || procCache.current.has(harmKey)),
+    [procTick, procSig, tracks, mix.harmony]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Styl „Auto”: z głosu (śpiew czy rap) i tempa bitu dobiera pogłos, delay, dubel i harmonie – raz na podejście.
   const [autoInfo, setAutoInfo] = useState<string | null>(null)
@@ -760,7 +764,6 @@ export default function Studio() {
     if (curTrack === MAIN_TRACK) { setMainId(t.id); localStorage.setItem(mainKey(id), t.id) } else { localStorage.setItem(baseKey(curTrack), t.id); setBaseTick((x) => x + 1) }
   }
   const vocalReady = !!vocal && mainComp?.sig === mainSig && (!mix.denoise || cleanReady) && (!mix.tune || tuneReady)
-  const extrasReady = activeTracks.every((t) => !trackSig(t.id).replace(/\+/g, '') || procCache.current.has(procKey(t.id))) && (!harmKey || procCache.current.has(harmKey))
   useEffect(() => {
     const since = swapOnReady.current
     if (since == null) return
