@@ -38,14 +38,15 @@ page('index.html', 'Studio nagrań w telefonie', `
 <div class="card"><h3>Master</h3><p>Głośność jak w streamingu, bez przesterów na szczytach.</p></div>
 <div class="card"><h3>Katalog bitów</h3><p>Gotowe bity BRD Studio w cenie subskrypcji albo Twój własny bit.</p></div>
 </div>
-<p class="center">Subskrypcja: 3 dni za darmo, potem 39,99 zł miesięcznie. Aplikacja na iOS i Androida – wkrótce w App Store i Google Play.</p>
+<p class="center">Pierwszy utwór za darmo, bez karty. Potem subskrypcja: 39,99 zł miesięcznie albo 439,99 zł rocznie.</p>
+<p class="center">Pobierz: <a href="https://apps.apple.com/pl/app/id6843141099">App Store</a> · <a href="https://play.google.com/store/apps/details?id=pl.brdstudio.app">Google Play</a></p>
 <section><h2>Wydawca</h2><p>${esc(OWNER.name)}<br>${esc(OWNER.address)}<br>NIP ${esc(OWNER.nip)}<br>Kontakt: <a href="mailto:${esc(OWNER.email)}">${esc(OWNER.email)}</a></p></section>`)
 page('regulamin.html', 'Regulamin', doc(TERMS))
 page('prywatnosc.html', 'Polityka prywatności', doc(PRIVACY))
 page('usuwanie-konta.html', 'Usuwanie konta', `<h1>Usuwanie konta BRD Studio</h1>
 <section><h2>W aplikacji (od razu)</h2><p>Otwórz aplikację → Konto → Usuń konto → wpisz USUŃ i potwierdź. Konto i dane znikają natychmiast.</p></section>
 <section><h2>Bez aplikacji</h2><p>Napisz na <a href="mailto:${esc(OWNER.email)}?subject=Usuni%C4%99cie%20konta%20BRD%20Studio">${esc(OWNER.email)}</a> z adresu, którym logujesz się do BRD Studio, z tematem „Usunięcie konta BRD Studio”. Usuniemy konto w ciągu 14 dni i potwierdzimy to mailowo.</p></section>
-<section><h2>Co usuwamy</h2><p>Konto, projekty, nagrania wokalu, bity, miksy, mastery, historię i saldo BRD Coins. Kopie zapasowe wygasają najpóźniej po 30 dniach. Dane o płatnościach możemy przechowywać dłużej, jeśli wymaga tego prawo podatkowe.</p></section>
+<section><h2>Co usuwamy</h2><p>Konto, projekty, nagrania wokalu, bity, miksy, mastery, historię i saldo BRD Coins. Kopie zapasowe wygasają najpóźniej po 30 dniach. Wyjątek: jeśli korzystałeś z darmowego utworu, zostają jednokierunkowe skróty adresu e-mail, identyfikatora logowania i identyfikatora telefonu (nie da się z nich odczytać tych danych). Trzymamy je 24 miesiące od rozpoczęcia darmowego utworu, żeby przysługiwał raz na osobę i telefon, a potem kasujemy. Dane o płatnościach możemy przechowywać dłużej, jeśli wymaga tego prawo podatkowe.</p></section>
 <section><h2>Subskrypcja</h2><p>Usunięcie konta nie anuluje subskrypcji w sklepie. Anuluj ją w ustawieniach App Store albo Google Play.</p></section>`)
 
 // Strona po kliknięciu linku potwierdzającego z maila (Site URL i emailRedirectTo w Supabase Auth).
