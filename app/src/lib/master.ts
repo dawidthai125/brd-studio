@@ -81,8 +81,12 @@ export function truePeakDb(chs: Float32Array[]): number {
 }
 
 // ---------- obróbka ----------
+// DynamicsCompressorNode opóźnia dźwięk o 6 ms (wyprzedzenie): bez wyrównania master zaczynał się 6 ms po miksie
+// i tracił ostatnie 6 ms (raport S23 18.12). Renderujemy o tyle dłużej i obcinamy początek.
+const GLUE_LOOKAHEAD_S = 0.006
 async function toneAndGlue(src: AudioBuffer, o: MasterTone): Promise<AudioBuffer> {
-  const c = new OfflineAudioContext(2, src.length, src.sampleRate)
+  const skip = Math.floor(GLUE_LOOKAHEAD_S * src.sampleRate)
+  const c = new OfflineAudioContext(2, src.length + skip, src.sampleRate)
   const s = c.createBufferSource(); s.buffer = src
   const sub = c.createBiquadFilter(); sub.type = 'highpass'; sub.frequency.value = 28; sub.Q.value = 20 * Math.log10(Math.SQRT1_2) /* Q w dB: Butterworth bez rezonansu */
   const mud = c.createBiquadFilter(); mud.type = 'peaking'; mud.frequency.value = 300; mud.Q.value = 0.9; mud.gain.value = o.mud
@@ -93,7 +97,10 @@ async function toneAndGlue(src: AudioBuffer, o: MasterTone): Promise<AudioBuffer
   const makeup = c.createGain(); makeup.gain.value = lin(2)
   s.connect(sub).connect(mud).connect(low).connect(high).connect(glue).connect(makeup).connect(c.destination)
   s.start()
-  return c.startRendering()
+  const r = await c.startRendering()
+  const out = new AudioBuffer({ numberOfChannels: 2, length: src.length, sampleRate: src.sampleRate })
+  for (let ch = 0; ch < 2; ch++) out.copyToChannel(r.getChannelData(ch).subarray(skip), ch)
+  return out
 }
 
 // Obwiednia szczytu rzeczywistego wejścia: dla każdej próbki największa wartość z próbki i punktów międzypróbkowych
