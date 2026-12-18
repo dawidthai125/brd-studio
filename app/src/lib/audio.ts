@@ -28,7 +28,13 @@ function output(c: AudioContext): AudioNode {
 }
 export function setOutputMuted(m: boolean) {
   muted = m
-  if (speaker) speaker.gain.value = m ? 0 : 1
+  // Krótkie zejście zamiast skoku: skok wzmocnienia w połowie fali daje trzask w nagraniu nagrywarki ekranu.
+  if (speaker) {
+    const g = speaker.gain, t = speaker.context.currentTime
+    g.cancelScheduledValues(t)
+    g.setValueAtTime(g.value, t)
+    g.linearRampToValueAtTime(m ? 0 : 1, t + (m ? 0.004 : 0.03))
+  }
   if (htmlNow) htmlNow.audio.muted = m
 }
 
