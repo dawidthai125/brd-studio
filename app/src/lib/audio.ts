@@ -98,7 +98,9 @@ export function loadBuffer(src: string | Blob, keep = true): Promise<AudioBuffer
       const t = setTimeout(() => ac.abort(), LOAD_TIMEOUT_MS)
       try {
         const res = await fetch(src, { signal: ac.signal })
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        // iPhone: pliki z telefonu (capacitor://) przychodzą całe, ale bez kodu HTTP – status 0 i ok=false (tools/ios-odczyt.swift).
+        // Błąd sieci i tak odrzuca fetch, więc 0 nie oznacza tu nieudanego pobrania.
+        if (!res.ok && res.status !== 0) throw new Error(`HTTP ${res.status}`)
         data = await res.arrayBuffer()
       } finally { clearTimeout(t) }
     } else data = await src.arrayBuffer()

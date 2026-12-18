@@ -106,7 +106,11 @@ export default function Studio() {
     const missing = allTakes.filter((t) => needIds.includes(t.id) && !m.has(t.id))
     if (!missing.length) { setBufTick((x) => x + 1); return }
     Promise.all(missing.map((t) => assetUrl(t).then((u) => (u ? loadBuffer(u, false) : null)).then((b) => { if (b) m.set(t.id, b) }).catch(() => {})))
-      .then(() => { if (live) setBufTick((x) => x + 1) })
+      .then(() => {
+        if (!live) return
+        setBufTick((x) => x + 1)
+        if (missing.some((t) => !m.has(t.id))) toast('Nie udało się wczytać nagrania wokalu. Otwórz projekt ponownie.', true)
+      })
     return () => { live = false }
   }, [needSig, allTakes.length]) // eslint-disable-line react-hooks/exhaustive-deps
   const piece = (t: Asset): Piece => ({ buf: bufCache.current.get(t.id)!, at: Number(t.meta.at ?? 0), latency: Number(t.meta.latency ?? 0), range: t.meta.punch as Piece['range'] })
