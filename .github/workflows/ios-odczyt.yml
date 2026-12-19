@@ -1,12 +1,45 @@
-# Test odczytu nagrań z telefonu w silniku WebKit (iPhone). Tylko ręcznie; nic nie buduje i nie wysyła.
+# Test odsłuchu nagrań w prawdziwej aplikacji w symulatorze iPhone'a. Tylko ręcznie; nic nie podpisuje i nie wysyła.
+# „przed” = kod sprzed poprawki 8710ad5 (test ma wykryć błąd), „wydane” = 1.0.9.
 name: iOS – test odczytu nagrań
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
   test:
-    runs-on: macos-latest
-    timeout-minutes: 10
+    runs-on: macos-26
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nazwa: przed, ref: 2e3402b }
+          - { nazwa: wydane, ref: '6508415' }
+    name: ${{ matrix.nazwa }}
     steps:
       - uses: actions/checkout@v4
-      - run: swift tools/ios-odczyt.swift
+        with: { fetch-depth: 0 }
+      - name: Kod aplikacji z wybranej wersji
+        run: git checkout ${{ matrix.ref }} -- app && git log -1 --oneline ${{ matrix.ref }}
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Strona i powłoka (demo, bez kluczy)
+        working-directory: app
+        run: |
+          set -e
+          npm ci
+          npm run build
+          cp ../tools/ios-test/wstrzyk.js dist/wstrzyk.js
+          perl -0pi -e 's|<head>|<head><script src="./wstrzyk.js"></script>|' dist/index.html
+          grep -q wstrzyk.js dist/index.html
+          npx cap sync ios
+      - name: Budowa na symulator
+        run: |
+          set -eo pipefail
+          X=$(ls -d /Applications/Xcode_2*.app | grep -vi beta | sort -V | tail -1); echo "$X"; sudo xcode-select -s "$X"; xcodebuild -version
+          xcodebuild -project app/ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath dd CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO build > xcode.log 2>&1 || { grep -E "error:|FAILED" xcode.log | head -40; tail -20 xcode.log; exit 1; }
+      - name: Nagraj, zamknij, otwórz, odsłuchaj
+        run: tools/ios-test/uruchom.sh dd/Build/Products/Debug-iphonesimulator/App.app wyniki
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "wyniki-${{ matrix.nazwa }}", path: wyniki, if-no-files-found: ignore }
