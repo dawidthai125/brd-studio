@@ -56,6 +56,32 @@ export async function localPatch(uid: string, id: string, meta: Record<string, u
   await writeIndex(uid, items.map((a) => (a.id === id ? { ...a, meta: { ...a.meta, ...meta } } : a)))
 }
 
+// Wybrane podejście (gwiazdka) każdej ścieżki: mały plik obok nagrań projektu. localStorage WebView trafia na dysk
+// z opóźnieniem kilku sekund, więc wybór tuż przed ubiciem aplikacji przepadał. Osobny plik na ścieżkę: przerwany
+// zapis psuje najwyżej jeden wybór, a wtedy zostaje wartość z localStorage.
+const choicePath = (uid: string, projectId: string, track: string) => `${root(uid)}/${projectId}/wybor-${track}.txt`
+let choiceQueue: Promise<unknown> = Promise.resolve()
+export function localChoiceSave(uid: string, projectId: string, track: string, takeId: string): Promise<void> {
+  // po kolei: przy szybkim klikaniu wygrywa ostatni wybór
+  const p = choiceQueue.then(async () => {
+    const { Filesystem, Directory, Encoding } = await fs()
+    await Filesystem.writeFile({ path: choicePath(uid, projectId, track), directory: Directory.Data, encoding: Encoding.UTF8, recursive: true, data: takeId })
+  })
+  choiceQueue = p.catch(() => {})
+  return p
+}
+export async function localChoices(uid: string, projectId: string): Promise<Record<string, string>> {
+  const { Filesystem, Directory, Encoding } = await fs()
+  const out: Record<string, string> = {}
+  const dir = await Filesystem.readdir({ path: `${root(uid)}/${projectId}`, directory: Directory.Data }).catch(() => ({ files: [] }))
+  for (const f of dir.files) {
+    const m = /^wybor-(.+)\.txt$/.exec(f.name); if (!m) continue
+    const v = await Filesystem.readFile({ path: choicePath(uid, projectId, m[1]), directory: Directory.Data, encoding: Encoding.UTF8 }).then((r) => String(r.data).trim(), () => '')
+    if (/^[0-9a-f-]{36}$/i.test(v)) out[m[1]] = v
+  }
+  return out
+}
+
 // Adres do odtwarzania: w aplikacji plik serwowany przez WebView (bez przesyłania przez most), w przeglądarce blob.
 export async function localUrl(a: Asset): Promise<string | null> {
   const { Filesystem, Directory } = await fs()
