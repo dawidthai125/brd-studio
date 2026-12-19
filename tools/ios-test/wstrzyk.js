@@ -22,10 +22,13 @@
   let hz = 440
   if (!navigator.mediaDevices) Object.defineProperty(navigator, 'mediaDevices', { value: new EventTarget() })
   navigator.mediaDevices.getUserMedia = async () => {
-    const c = new AudioContext(); await c.resume()
-    const d = c.createMediaStreamDestination(), g = c.createGain(); g.gain.value = 0.3
-    const o = c.createOscillator(); o.frequency.value = hz; o.connect(g); g.connect(d); o.start()
-    return d.stream
+    return new AudioContext().createMediaStreamDestination().stream
+  }
+  // Ton powstaje w tym samym silniku dźwięku co nagrywanie: strumień między dwoma AudioContext w WebKit zniekształcał sygnał.
+  AudioContext.prototype.createMediaStreamSource = function () {
+    const g = this.createGain(), o = this.createOscillator(); g.gain.value = 0.3; o.frequency.value = hz; o.connect(g); o.start()
+    out.sampleRate = this.sampleRate
+    return g
   }
   // odpowiedzi dla plików z telefonu
   const f0 = window.fetch
@@ -60,13 +63,14 @@
   const play = async (n, s, f) => {
     const r = await until(() => row(n), `Podejście ${n}`)
     const b = await until(() => r.querySelector('[aria-label="Odsłuchaj podejście"]'), `▶ ${n}`)
-    grane = []; b.click(); await sleep(2000)
+    grane = []; b.click()
+    await until(() => grane.some((g) => Math.abs(g.s - s) < 1.2 && g.szczyt > 0.01), 'dźwięk', 5000).catch(() => {}); await sleep(700)
     const stop = row(n).querySelector('[aria-label="Zatrzymaj podejście"]')
     const hit = grane.find((g) => Math.abs(g.s - s) < 1.2)
     out.kroki.push({ podejscie: n, gra: !!(stop && hit && hit.szczyt > 0.01 && Math.abs(hit.hz - f) < 40), przyciskStop: !!stop, grane, komunikat: document.querySelector('[class*=toast]')?.textContent ?? '' })
     stop?.click(); await sleep(400)
   }
-  const proby = async () => { await play(1, 2.5, 440); await play(2, 6, 1000); await play(1, 2.5, 440) }
+  const proby = async () => { await play(1, 4, 440); await play(2, 8, 1000); await play(1, 4, 440) }
 
   const run = async () => {
     await until(() => document.querySelector('#root')?.children.length, 'aplikacja')
@@ -78,7 +82,7 @@
       ;(await until(() => byText('Zaczynam'), 'Zaczynam')).click()
       await until(() => location.hash.startsWith('#/p/'), 'projekt')
       await until(() => document.querySelector('[role=slider]'), 'studio')
-      await record(2500, 1, 440); await record(6000, 2, 1000)
+      await record(4000, 1, 440); await record(8000, 2, 1000)
       st.hash = location.hash
     } else {
       location.hash = st.hash

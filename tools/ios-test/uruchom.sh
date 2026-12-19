@@ -9,7 +9,7 @@ d=json.load(sys.stdin)["devices"]
 c=[([int(x) for x in r.split("iOS-")[1].split("-")],v["name"],v["udid"]) for r,l in d.items() if "iOS-" in r for v in l if v["name"].startswith("iPhone")]
 c.sort(); print(c[-1][2]); print(c[-1][:2],file=sys.stderr)')
 xcrun simctl boot "$UDID" || true
-xcrun simctl bootstatus "$UDID" -b
+xcrun simctl bootstatus "$UDID" -b > /dev/null
 xcrun simctl install "$UDID" "$APP"
 xcrun simctl privacy "$UDID" grant microphone "$ID" || true
 DATA=$(xcrun simctl get_app_container "$UDID" "$ID" data)/Documents
@@ -24,5 +24,6 @@ for f in 1 2; do
   else echo "BRAK WYNIKU"; bad=1; break; fi
   xcrun simctl terminate "$UDID" "$ID" || true
 done
+cp -R "$DATA/brd" "$OUT/pliki" || true
 find "$DATA/brd" -type f -exec ls -l {} + || true
 [ $bad = 0 ] && echo "WSZYSTKO OK" || { echo "ZLE"; exit 1; }
