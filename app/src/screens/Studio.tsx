@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Check, Headphones, Pause, Play, Upload, Sparkles, Trash2, Star, Download, Wand2, Loader2, MoreHorizontal, Undo2, SkipBack, Lock, Pencil, Music2, Disc3, Cloud, CloudUpload, Smartphone, Film, Share2 } from 'lucide-react'
 import { getProject, updateProject, deleteProject, listAssets, listCatalog, setProjectBeat, uploadAsset, deleteAsset, assetUrl, limitError, cloudCopy, getCloudLimits, BEAT_GEN, type Asset,
-  listTracks, createTrack, updateTrack, deleteTrack, updateAssetMeta, getTrialStatus, trialClaim, getMasterWeek, masterUse, canExport, changed, getSubscription, MAIN_TRACK, type Track, type TrackRole } from '../lib/api'
+  listTracks, createTrack, updateTrack, deleteTrack, updateAssetMeta, saveTakeChoice, getTakeChoices, getTrialStatus, trialClaim, getMasterWeek, masterUse, canExport, changed, getSubscription, MAIN_TRACK, type Track, type TrackRole } from '../lib/api'
 import { useNotes, LyricsCard, Prompter, BuySlot, countdownSecs, setCountdownSecs, openLyricsOnRec, setOpenLyricsOnRec } from '../components/Lyrics'
 import { Player, Recorder, claimHtmlAudio, releaseHtmlAudio, stopHtmlAudio, removeBleedOn, setRemoveBleed, calibrateLatency, calibratedLatency, calibrationCode, calibrationUncertain, clearCalibration, loadBuffer, withTimeout, LOAD_TIMEOUT_MS, vocalAfterChain, DUCK_DB, peaks, renderMix, toWav, fmtTime, defaultMix, bakeVocal, type MixSettings, type MixExtra } from '../lib/audio'
 import { compose, estimateBpm, sungRatio, autoStyle, harmonize, STYLES, STYLE_NAMES, type Piece } from '../lib/tracks'
@@ -75,6 +75,19 @@ export default function Studio() {
   mainTakeId.current = mainTake?.id ?? null
   const baseKey = (tid: string) => `brd-track-base-${tid}`
   const [baseTick, setBaseTick] = useState(0)
+  // Wybór podejścia: od razu na ekranie i w localStorage, a trwale w pliku (localStorage ginie przy nagłym zamknięciu aplikacji).
+  const chosen = useRef(new Set<string>())
+  const rememberBase = (tid: string, takeId: string, persist = true) => {
+    localStorage.setItem(tid === MAIN_TRACK ? mainKey(id) : baseKey(tid), takeId)
+    if (tid === MAIN_TRACK) setMainId(takeId); else setBaseTick((x) => x + 1)
+    if (persist) { chosen.current.add(tid); void saveTakeChoice(id, tid, takeId) }
+  }
+  useEffect(() => {
+    let on = true
+    chosen.current.clear()
+    void getTakeChoices(id).then((c) => { if (on) for (const [tid, takeId] of Object.entries(c)) if (!chosen.current.has(tid)) rememberBase(tid, takeId, false) })
+    return () => { on = false }
+  }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
   const trackBase = (tid: string) => { void baseTick; const f = fullOf(takesOf(tid)); return f.find((t) => t.id === localStorage.getItem(baseKey(tid))) ?? f[0] ?? null }
   const trackSig = (tid: string) => [trackBase(tid)?.id ?? '', ...punchesOf(takesOf(tid)).map((p) => p.id)].join('+')
 
@@ -530,8 +543,7 @@ export default function Studio() {
       const t = await uploadAsset(p.blob, 'take', id, p.meta, 'record')
       setPending(null)
       if (!t.meta.punch) {
-        if (!t.meta.track) { setMainId(t.id); localStorage.setItem(mainKey(id), t.id) }
-        else { localStorage.setItem(baseKey(String(t.meta.track)), t.id); setBaseTick((x) => x + 1) }
+        rememberBase(String(t.meta.track ?? MAIN_TRACK), t.id)
       }
       const msg = p.left ? 'Nagrywanie zatrzymane, bo wyszedłeś z aplikacji. ' + p.msg : p.msg
       lastSaveMsg.current = { msg: /[.!?]$/.test(msg) ? msg : msg + '.', at: performance.now() }
@@ -761,7 +773,7 @@ export default function Studio() {
   const setBase = (t: Asset) => {
     if (t.id === curBase?.id) return
     if (playing === 'mix' && !looping) swapOnReady.current = performance.now()
-    if (curTrack === MAIN_TRACK) { setMainId(t.id); localStorage.setItem(mainKey(id), t.id) } else { localStorage.setItem(baseKey(curTrack), t.id); setBaseTick((x) => x + 1) }
+    rememberBase(curTrack, t.id)
   }
   const vocalReady = !!vocal && mainComp?.sig === mainSig && (!mix.denoise || cleanReady) && (!mix.tune || tuneReady)
   useEffect(() => {
