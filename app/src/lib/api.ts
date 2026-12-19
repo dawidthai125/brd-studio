@@ -455,8 +455,10 @@ export async function deleteAsset(a: Asset) {
   await deleteServerAsset(a)
 }
 // Gwiazdka (podejście bazowe ścieżki) zapisana od razu w pliku; błąd zapisu nie przeszkadza w pracy (zostaje localStorage).
+// Id konta z pamięci telefonu (currentUser() je potwierdza, wylogowanie czyści): pytanie serwera przez getUser() opóźniało zapis
+// o 0,1–1 s i zamknięcie aplikacji w tym czasie gubiło wybór.
 export async function saveTakeChoice(projectId: string, track: string, takeId: string) {
-  try { const me = await myId(); if (me) await localChoiceSave(me, projectId, track, takeId) } catch { /* zostaje localStorage */ }
+  try { const me = localStorage.getItem(LAST_UID) ?? await myId(); if (me) await localChoiceSave(me, projectId, track, takeId) } catch { /* zostaje localStorage */ }
 }
 export async function getTakeChoices(projectId: string): Promise<Record<string, string>> {
   try { const me = await myId(); return me ? await localChoices(me, projectId) : {} } catch { return {} }
