@@ -535,7 +535,7 @@ export default function Studio() {
       }
       const msg = p.left ? 'Nagrywanie zatrzymane, bo wyszedłeś z aplikacji. ' + p.msg : p.msg
       lastSaveMsg.current = { msg: /[.!?]$/.test(msg) ? msg : msg + '.', at: performance.now() }
-      toast(msg)
+      toast(msg, !!p.meta.silent)
     } catch (e) {
       setPending({ ...p, deferred: false })
       toast(`Nie udało się zapisać nagrania (${errText(e)}). Nagranie czeka – możesz zapisać je ponownie.`, true)
@@ -555,7 +555,7 @@ export default function Studio() {
     setRecState('saving')
     try {
       const blob = await rec.current.stop()
-      const latency = rec.current.latency, bleed = rec.current.bleedDb, clipped = rec.current.clipped
+      const latency = rec.current.latency, bleed = rec.current.bleedDb, clipped = rec.current.clipped, silent = rec.current.silent
       rec.current.close(); rec.current = null
       const buf = await loadBuffer(blob)
       // podejście zapisujemy jako MP3 (ok. 10× mniej miejsca); gdyby kodowanie się nie udało – zostaje WAV
@@ -566,9 +566,9 @@ export default function Studio() {
       const punchName = punchRange ? `Dogrywka ${fmtTime(punchRange.from)}–${fmtTime(punchRange.to)}` : null
       const p: PendingTake = {
         blob: file, left: leftApp.current, deferred: false,
-        meta: { name: punchName ?? `Podejście ${nextTakeNo(fullOf(takesOf(recTrack.current)))}`, duration: Math.round(buf.duration * 10) / 10, latency, ...(bleed ? { bleed_removed_db: bleed } : {}), ...(clipped ? { clipped: true } : {}),
+        meta: { name: punchName ?? `Podejście ${nextTakeNo(fullOf(takesOf(recTrack.current)))}`, duration: Math.round(buf.duration * 10) / 10, latency, ...(bleed ? { bleed_removed_db: bleed } : {}), ...(clipped ? { clipped: true } : {}), ...(silent ? { silent: true } : {}),
           at: recFrom.current, ...(recTrack.current !== MAIN_TRACK ? { track: recTrack.current } : {}), ...(punchRange ? { punch: punchRange } : {}) },
-        msg: (bleed ? `Nagranie zapisane. Usunięto bit z mikrofonu (−${bleed} dB).` : 'Nagranie zapisane.') + (clipped ? ' Uwaga: w nagraniu jest przester – nagraj ciszej albo odsuń telefon.' : ''),
+        msg: silent ? 'Uwaga: w nagraniu nie ma dźwięku. Sprawdź, czy mikrofon nie jest zasłonięty ani zajęty przez inną aplikację, i nagraj jeszcze raz.' : (bleed ? `Nagranie zapisane. Usunięto bit z mikrofonu (−${bleed} dB).` : 'Nagranie zapisane.') + (clipped ? ' Uwaga: w nagraniu jest przester – nagraj ciszej albo odsuń telefon.' : ''),
       }
       // W tle system może odciąć sieć – wyślij dopiero po powrocie do aplikacji (efekt wyżej).
       if (document.hidden) setPending({ ...p, deferred: true }); else await saveTake(p)
@@ -888,7 +888,7 @@ export default function Studio() {
                 {takeLoading === t.id ? <Loader2 size={18} className="spin" /> : playing === `take:${t.id}` ? <Pause size={18} /> : <Play size={18} style={{ marginLeft: 2 }} />}
               </button>
               <div className="grow"><div className="item-title small">{(t.meta.name as string) ?? 'Podejście'}</div>
-                <div className="item-sub">{pr ? (t.meta.active !== false ? `zastępuje ${fmtTime(pr.from)}–${fmtTime(pr.to)} w miksie` : 'wyłączona z miksu') : `${fmtTime(Number(t.duration_s ?? 0))}${isBase ? ' · w miksie' : ''}`}{t.meta.clipped ? ' · przester' : ''}</div></div>
+                <div className="item-sub">{pr ? (t.meta.active !== false ? `zastępuje ${fmtTime(pr.from)}–${fmtTime(pr.to)} w miksie` : 'wyłączona z miksu') : `${fmtTime(Number(t.duration_s ?? 0))}${isBase ? ' · w miksie' : ''}`}{t.meta.clipped ? ' · przester' : ''}{t.meta.silent ? ' · bez dźwięku' : ''}</div></div>
               <button className="icon-btn" onClick={async () => { if (await ask({ title: pr ? 'Usunąć tę dogrywkę?' : 'Usunąć to podejście?', ok: 'Usuń', danger: true })) { if (playing === `take:${t.id}`) stopPlay(); await deleteAsset(t) } }} aria-label="Usuń"><Trash2 size={18} /></button>
             </div>
           )
