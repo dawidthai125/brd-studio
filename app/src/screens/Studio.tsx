@@ -542,10 +542,14 @@ export default function Studio() {
     try {
       const t = await uploadAsset(p.blob, 'take', id, p.meta, 'record')
       setPending(null)
+      let kept = false
       if (!t.meta.punch) {
-        rememberBase(String(t.meta.track ?? MAIN_TRACK), t.id)
+        // puste nagranie nie wypiera z miksu dobrego podejścia (wybór zapisany wprost, bo bez niego wygrywa najnowsze)
+        const tid = String(t.meta.track ?? MAIN_TRACK), prev = tid === MAIN_TRACK ? mainTake : trackBase(tid)
+        kept = !!t.meta.silent && !!prev && !prev.meta.silent
+        rememberBase(tid, kept ? prev!.id : t.id)
       }
-      const msg = p.left ? 'Nagrywanie zatrzymane, bo wyszedłeś z aplikacji. ' + p.msg : p.msg
+      const msg = (p.left ? 'Nagrywanie zatrzymane, bo wyszedłeś z aplikacji. ' : '') + p.msg + (kept ? ' W miksie zostaje poprzednie podejście.' : '')
       lastSaveMsg.current = { msg: /[.!?]$/.test(msg) ? msg : msg + '.', at: performance.now() }
       toast(msg, !!p.meta.silent)
     } catch (e) {
@@ -580,7 +584,7 @@ export default function Studio() {
         blob: file, left: leftApp.current, deferred: false,
         meta: { name: punchName ?? `Podejście ${nextTakeNo(fullOf(takesOf(recTrack.current)))}`, duration: Math.round(buf.duration * 10) / 10, latency, ...(bleed ? { bleed_removed_db: bleed } : {}), ...(clipped ? { clipped: true } : {}), ...(silent ? { silent: true } : {}),
           at: recFrom.current, ...(recTrack.current !== MAIN_TRACK ? { track: recTrack.current } : {}), ...(punchRange ? { punch: punchRange } : {}) },
-        msg: silent ? 'Uwaga: w nagraniu nie ma dźwięku. Sprawdź, czy mikrofon nie jest zasłonięty ani zajęty przez inną aplikację, i nagraj jeszcze raz.' : (bleed ? `Nagranie zapisane. Usunięto bit z mikrofonu (−${bleed} dB).` : 'Nagranie zapisane.') + (clipped ? ' Uwaga: w nagraniu jest przester – nagraj ciszej albo odsuń telefon.' : ''),
+        msg: silent ? 'Uwaga: w nagraniu nie ma dźwięku. Sprawdź, czy dostęp do mikrofonu w telefonie jest włączony, a mikrofon nie jest zasłonięty ani zajęty przez inną aplikację. Potem nagraj jeszcze raz.' : (bleed ? `Nagranie zapisane. Usunięto bit z mikrofonu (−${bleed} dB).` : 'Nagranie zapisane.') + (clipped ? ' Uwaga: w nagraniu jest przester – nagraj ciszej albo odsuń telefon.' : ''),
       }
       // W tle system może odciąć sieć – wyślij dopiero po powrocie do aplikacji (efekt wyżej).
       if (document.hidden) setPending({ ...p, deferred: true }); else await saveTake(p)
