@@ -17,6 +17,21 @@ export function clipStats(pcm: Float32Array): { runs: number; samples: number; r
 // Wyraźny przester: kilka obciętych miejsc albo ≥ 0,01% próbek.
 export const isClipped = (s: { runs: number; ratio: number }) => s.runs >= 3 || s.ratio >= 1e-4
 
+// Nagranie bez dźwięku (mikrofon odcięty, zasłonięty albo zajęty): mniej niż 3 fragmenty po 100 ms głośniejsze
+// niż −60 dB RMS. Pojedynczy trzask przy starcie mikrofonu nie liczy się jako dźwięk; składowa stała jest pomijana.
+export function isSilent(pcm: Float32Array, sr: number): boolean {
+  const n = Math.max(1, Math.round(sr * 0.1)), need = Math.max(1, Math.min(3, Math.floor(pcm.length / n)))
+  let loud = 0
+  for (let i = 0; i < pcm.length; i += n) {
+    const e = Math.min(pcm.length, i + n)
+    let s = 0, q = 0
+    for (let j = i; j < e; j++) { s += pcm[j]; q += pcm[j] * pcm[j] }
+    const m = s / (e - i)
+    if (q / (e - i) - m * m > 1e-6 && ++loud >= need) return false
+  }
+  return true
+}
+
 // Czy w bieżącym fragmencie (np. z analizatora) jest obcięcie.
 export function hasClip(d: Float32Array): boolean {
   let len = 0
