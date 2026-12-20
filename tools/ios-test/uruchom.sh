@@ -1,6 +1,6 @@
 #!/bin/bash
-# Uruchomienie na macOS: zbudowana aplikacja w symulatorze iPhone'a, dwie fazy (nagranie, potem zamknięcie i ponowne otwarcie).
-# Użycie: uruchom.sh <App.app> <katalog wyników>. Kod 0 = oba podejścia grają w obu fazach.
+# Uruchomienie na macOS: zbudowana aplikacja w symulatorze iPhone'a, trzy fazy (nagranie; ponowne otwarcie z urwanym spisem nagrań; potem z urwanym spisem i jego kopią).
+# Użycie: uruchom.sh <App.app> <katalog wyników>. Kod 0 = oba podejścia grają w każdej fazie.
 set -euo pipefail
 APP=$1; OUT=$2; ID=pl.brdstudio.app; mkdir -p "$OUT"
 UDID=$(xcrun simctl list devices available -j | python3 -c '
@@ -14,7 +14,13 @@ xcrun simctl install "$UDID" "$APP"
 xcrun simctl privacy "$UDID" grant microphone "$ID" || true
 DATA=$(xcrun simctl get_app_container "$UDID" "$ID" data)/Documents
 bad=0
-for f in 1 2; do
+for f in 1 2 3; do
+  # zapis spisu przerwany w połowie: po zamknięciu aplikacji skracamy plik
+  if [ $f -ge 2 ]; then
+    for p in index.json $([ $f = 3 ] && echo index.bak.json); do
+      python3 -c 'import sys; p=sys.argv[1]; b=open(p,"rb").read(); assert len(b)>100; open(p,"wb").write(b[:len(b)//2]); print("urwany",p.split("/")[-1],len(b),"->",len(b)//2)' "$DATA/brd/demo/$p"
+    done
+  fi
   xcrun simctl launch "$UDID" "$ID"
   for _ in $(seq 180); do [ -s "$DATA/wynik-$f.json" ] && break; sleep 1; done
   xcrun simctl io "$UDID" screenshot "$OUT/faza-$f.png" || true

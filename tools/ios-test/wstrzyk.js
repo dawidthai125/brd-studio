@@ -14,7 +14,7 @@
   }
   const visible = (e) => e.getClientRects().length > 0
   const byText = (txt, root = document) => [...root.querySelectorAll('button,a')].find((e) => visible(e) && e.textContent.includes(txt))
-  const row = (n) => [...document.querySelectorAll('.list-item')].find((e) => e.querySelector('.item-title')?.textContent.trim() === `Podejście ${n}`)
+  const row = (n) => [...document.querySelectorAll('.list-item')].find((e) => e.querySelector('.item-title')?.textContent.trim() === `${st.faza === 3 ? 'Odzyskane nagranie' : 'Podejście'} ${n}`)
 
   if (st.faza === 1) {
     localStorage.setItem('brd-kalibracja-propozycja', '1'); localStorage.setItem('brd-odliczanie', '0'); localStorage.setItem('brd-tekst-przy-nagrywaniu', '0')
@@ -96,9 +96,10 @@
       st.hash = location.hash
     } else {
       location.hash = st.hash
-      await until(() => document.querySelector('[role=slider]'), 'studio'); await until(() => row(2), 'Podejście 2'); await sleep(1500)
+      await until(() => document.querySelector('[role=slider]'), 'studio'); await until(() => row(2), 'nagranie 2'); await sleep(1500)
+      okk(st.faza === 2 ? 'urwany spis: 3 nagrania z nazwami z kopii' : 'urwany spis i kopia: 3 nagrania odtworzone z plików', row(1) && row(2) && row(3))
     }
-    if (st.faza === 2) okk('gwiazdka z pliku po zamknięciu', await until(() => wMiksie() === '1', 'gwiazdka 1', 8000).catch(() => false), wMiksie())
+    if (st.faza > 1) okk('gwiazdka z pliku po zamknięciu', await until(() => wMiksie() === '1', 'gwiazdka 1', 8000).catch(() => false), wMiksie())
     await proby()
     if (st.faza === 1) {
       moc = 0; await record(3000, 3, 440)
