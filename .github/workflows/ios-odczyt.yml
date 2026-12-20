@@ -1,5 +1,5 @@
 # Test odsłuchu nagrań w prawdziwej aplikacji w symulatorze iPhone'a. Tylko ręcznie; nic nie podpisuje i nie wysyła.
-# „przed” = kod sprzed poprawki 8710ad5 (test ma wykryć błąd), „wydane” = 1.0.9.
+# Wersja do sprawdzenia: matrix.ref (commit albo gałąź).
 name: iOS – test odczytu nagrań
 on: workflow_dispatch
 permissions:
@@ -12,8 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { nazwa: przed, ref: 2e3402b }
-          - { nazwa: wydane, ref: '6508415' }
+          - { nazwa: nowe, ref: '6da8b51' }
     name: ${{ matrix.nazwa }}
     steps:
       - uses: actions/checkout@v4
