@@ -2,7 +2,7 @@
 // Plik zapisujesz przez „Udostępnij” (Pliki, iCloud, Dysk Google) – bez naszego serwera. Import tworzy nowy projekt.
 import { zip, unzip, strToU8, strFromU8 } from 'fflate'
 import {
-  getProject, createProject, updateProject, listAssets, assetUrl, uploadAsset, listNotes, createNote, saveNote,
+  getProject, createProject, updateProject, listAssets, assetUrl, uploadAsset, listNotes, createNote, saveNote, syncDraftFiles,
   listTracks, createTrack, updateTrack, listCatalog, isCatalog, NOTE_CHARS, type Asset, type Track, type TrackRole,
 } from './api'
 import { fileToMp3 } from './mp3'
@@ -29,6 +29,7 @@ export async function exportProject(id: string, onStep?: (t: string) => void): P
   const p = await getProject(id)
   if (!p) throw new Error('Nie ma takiego projektu')
   onStep?.('Zbieram nagrania')
+  await syncDraftFiles(id) // niewysłane teksty po nagłym zamknięciu aplikacji
   const [assets, notes, tracks] = await Promise.all([listAssets({ projectId: id }), listNotes(id), listTracks(id)])
   const files: Record<string, Uint8Array> = {}
   const list: Manifest['assets'] = []

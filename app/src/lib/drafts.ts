@@ -1,10 +1,23 @@
 // Szkice tekstów: każda zmiana trafia od razu do pamięci telefonu i znika dopiero po udanym zapisie na serwerze.
 // Dawniej tekst wpisany bez internetu był tylko w pamięci ekranu i przepadał po wyjściu z projektu.
 const KEY = 'brd-tekst-szkic:'
-interface Draft { body: string; base: string; check?: boolean } // base = treść na serwerze, od której zaczęło się pisanie; check = przed wysyłką porównaj z serwerem
+export interface Draft { body: string; base: string; check?: boolean; at?: number } // at = kolejność zmian (czas); base = treść na serwerze, od której zaczęło się pisanie; check = przed wysyłką porównaj z serwerem
 const read = (id: string): Draft | null => {
   try { const d = JSON.parse(localStorage.getItem(KEY + id) ?? 'null') as Draft | null; return typeof d?.body === 'string' && typeof d.base === 'string' ? d : null } catch { return null }
 }
+// Czas zawsze rośnie, także po cofnięciu zegara: po nim widać, która kopia szkicu jest nowsza.
+let last = 0
+const stamp = () => (last = Math.max(Date.now(), last + 1))
+// Kopia z pliku (lib/local.ts) po starcie aplikacji. localStorage trafia na dysk z opóźnieniem, więc po nagłym zamknięciu
+// może mieć starszy szkic albo szkic już wysłany (done) – wtedy liczy się plik.
+export function syncDraft(id: string, f: DraftFile) {
+  last = Math.max(last, f.at)
+  const d = read(id); last = Math.max(last, d?.at ?? 0)
+  if (d && (d.at ?? 0) >= f.at) return
+  if (f.done) { localStorage.removeItem(KEY + id); return }
+  try { localStorage.setItem(KEY + id, JSON.stringify({ body: f.body, base: f.base, check: f.check, at: f.at })) } catch { /* pełna pamięć */ }
+}
+export type DraftFile = { at: number } & ({ done: true } | { done?: undefined; body: string; base: string; check?: boolean })
 export const draftBody = (id: string) => read(id)?.body ?? null
 export const clearDrafts = () => Object.keys(localStorage).filter((k) => k.startsWith(KEY)).forEach((k) => localStorage.removeItem(k))
 
@@ -12,6 +25,7 @@ export interface DraftIo {
   load: (id: string) => Promise<string | null> // treść na serwerze; null = arkusza już nie ma
   save: (id: string, body: string) => Promise<void>
   max: number
+  persist?: (id: string, f: DraftFile) => void // trwała kopia w pliku
   merged: (id: string, body: string) => void // tekst zmieniony też na innym urządzeniu: połączona treść do pokazania
 }
 export class Drafts {
@@ -20,8 +34,11 @@ export class Drafts {
   private busy = new Map<string, Promise<void>>()
   private io: DraftIo
   constructor(io: DraftIo) { this.io = io }
-  private put(id: string, d: Draft) { this.mem.set(id, d); try { localStorage.setItem(KEY + id, JSON.stringify(d)) } catch { /* pełna pamięć: zostaje w pamięci ekranu */ } }
-  drop(id: string) { this.mem.delete(id); localStorage.removeItem(KEY + id) }
+  private put(id: string, v: Draft) {
+    const d = { ...v, at: stamp() }; this.mem.set(id, d); this.io.persist?.(id, d)
+    try { localStorage.setItem(KEY + id, JSON.stringify(d)) } catch { /* pełna pamięć: zostaje w pamięci ekranu */ }
+  }
+  drop(id: string) { this.mem.delete(id); localStorage.removeItem(KEY + id); this.io.persist?.(id, { done: true, at: stamp() }) }
   edit(id: string, body: string, shown: string) {
     const d = this.mem.get(id)
     this.put(id, { body, base: d?.base ?? this.known.get(id) ?? shown, check: d?.check })

@@ -6,8 +6,8 @@ import { purchase, restore, IOS, SUB_ID } from './store'
 import { nativeSignIn, appleAuthCode, APPLE_AVAILABLE, LoginCancelled } from './social'
 import { deviceId } from './device'
 import { Capacitor } from '@capacitor/core'
-import { isLocal, localList, localSave, localUrl, localBlob, localDelete, localDeleteProject, localWipe, localPatch, localChoiceSave, localChoices } from './local'
-import { clearDrafts } from './drafts'
+import { isLocal, localList, localSave, localUrl, localBlob, localDelete, localDeleteProject, localWipe, localPatch, localChoiceSave, localChoices, localDraftSave, localDrafts } from './local'
+import { clearDrafts, syncDraft, type DraftFile } from './drafts'
 
 export type AssetKind = 'beat' | 'take' | 'mix' | 'master'
 export interface Project { id: string; title: string; bpm: number | null; musical_key: string | null; beat_asset_id: string | null; catalog_beat_id?: string | null; updated_at: string }
@@ -613,6 +613,19 @@ export async function saveNote(id: string, patch: { title?: string; body?: strin
   if (pre) for (const k of Object.keys(localStorage).filter((x) => x.startsWith(pre))) {
     try { const l = JSON.parse(localStorage.getItem(k)!) as Note[]; if (l.some((n) => n.id === id)) localStorage.setItem(k, JSON.stringify(l.map((n) => (n.id === id ? { ...n, ...p } : n)))) } catch { /* bez kopii */ }
   }
+}
+// Szkic także w pliku: localStorage trafia na dysk po ok. 1 s i zamknięcie aplikacji zaraz po pisaniu gubiło tekst.
+export async function saveDraftFile(projectId: string, id: string, d: DraftFile) {
+  try { const me = DEMO ? 'demo' : localStorage.getItem(LAST_UID) ?? await myId(); if (me) await localDraftSave(me, projectId, id, d) } catch { /* zostaje localStorage */ }
+}
+// Raz na uruchomienie aplikacji, przed pokazaniem arkuszy: później localStorage w tej samej sesji jest zawsze aktualny.
+const draftsSynced = new Map<string, Promise<void>>()
+export async function syncDraftFiles(projectId: string) {
+  const me = DEMO ? 'demo' : localStorage.getItem(LAST_UID) ?? await myId().catch(() => null); if (!me) return
+  const key = `${me}/${projectId}`
+  let p = draftsSynced.get(key)
+  if (!p) { p = localDrafts(me, projectId).then((m) => m.forEach((d, id) => syncDraft(id, d)), () => {}); draftsSynced.set(key, p) }
+  await p
 }
 // Aktualna treść na serwerze (bez kopii z telefonu); null = arkusza już nie ma.
 export async function noteBody(id: string): Promise<string | null> {

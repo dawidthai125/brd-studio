@@ -3,6 +3,7 @@
 // Usunięcie aplikacji kasuje te pliki – ważne mastery można zapisać w chmurze (api.cloudCopy).
 import { Capacitor } from '@capacitor/core'
 import type { Asset, AssetKind } from './api'
+import type { DraftFile } from './drafts'
 
 const NATIVE = Capacitor.isNativePlatform()
 const CHUNK = 3 * 1024 * 1024
@@ -133,6 +134,43 @@ export async function localChoices(uid: string, projectId: string): Promise<Reco
     const v = await Filesystem.readFile({ path: choicePath(uid, projectId, m[1]), directory: Directory.Data, encoding: Encoding.UTF8 }).then((r) => String(r.data).trim(), () => '')
     if (/^[0-9a-f-]{36}$/i.test(v)) out[m[1]] = v
   }
+  return out
+}
+
+// Szkic tekstu w dwóch plikach na zmianę (szkic-<arkusz>.0/.1.txt): przerwany zapis psuje tylko nowszy, starszy zostaje.
+// Wysłany szkic nie jest kasowany, tylko oznaczany (done), żeby spóźniony localStorage nie przywrócił starej treści.
+const draftPath = (uid: string, projectId: string, id: string, slot: number) => `${root(uid)}/${projectId}/szkic-${id}.${slot}.txt`
+const draftSlot = new Map<string, number>() // ostatnio dobrze zapisany plik arkusza
+const draftNext = new Map<string, DraftFile>() // najnowsza treść czekająca na zapis (szybkie pisanie zapisuje tylko ostatnią)
+const draftBusy = new Set<string>()
+export async function localDraftSave(uid: string, projectId: string, id: string, d: DraftFile): Promise<void> {
+  const key = `${uid}/${projectId}/${id}`
+  draftNext.set(key, d)
+  if (draftBusy.has(key)) return
+  draftBusy.add(key)
+  try {
+    const { Filesystem, Directory, Encoding } = await fs()
+    for (let v = draftNext.get(key); v; v = draftNext.get(key)) {
+      draftNext.delete(key)
+      const slot = draftSlot.get(key) === 0 ? 1 : 0
+      await Filesystem.writeFile({ path: draftPath(uid, projectId, id, slot), directory: Directory.Data, encoding: Encoding.UTF8, recursive: true, data: JSON.stringify(v) })
+      draftSlot.set(key, slot)
+    }
+  } finally { draftBusy.delete(key) }
+}
+export async function localDrafts(uid: string, projectId: string): Promise<Map<string, DraftFile>> {
+  const { Filesystem, Directory, Encoding } = await fs()
+  const out = new Map<string, DraftFile>()
+  const dir = await Filesystem.readdir({ path: `${root(uid)}/${projectId}`, directory: Directory.Data }).catch(() => ({ files: [] }))
+  await Promise.all(dir.files.map(async (f) => {
+    const m = /^szkic-(.+)\.([01])\.txt$/.exec(f.name); if (!m) return
+    try {
+      const v = JSON.parse(String((await Filesystem.readFile({ path: draftPath(uid, projectId, m[1], Number(m[2])), directory: Directory.Data, encoding: Encoding.UTF8 })).data)) as DraftFile
+      if (typeof v?.at !== 'number' || !(v.done || (typeof v.body === 'string' && typeof v.base === 'string'))) return
+      if ((out.get(m[1])?.at ?? -1) >= v.at) return
+      out.set(m[1], v); draftSlot.set(`${uid}/${projectId}/${m[1]}`, Number(m[2]))
+    } catch { /* przerwany zapis: liczy się drugi plik */ }
+  }))
   return out
 }
 

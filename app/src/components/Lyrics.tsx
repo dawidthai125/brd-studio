@@ -2,7 +2,7 @@
 // (odliczanie, przybliżanie palcami, powolne przewijanie z regulowaną prędkością).
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Plus, Trash2, Maximize2, Minimize2, Play, Pause, Square, Loader2, Lock, Minus } from 'lucide-react'
-import { listNotes, createNote, saveNote, noteBody, isOffline, deleteNote, getProjectLimits, buyProjectSlot, buyCloudProjectSlot, buyTrackSlots, limitError, NOTE_CHARS, type Note, type ProjectLimits } from '../lib/api'
+import { listNotes, createNote, saveNote, saveDraftFile, syncDraftFiles, noteBody, isOffline, deleteNote, getProjectLimits, buyProjectSlot, buyCloudProjectSlot, buyTrackSlots, limitError, NOTE_CHARS, type Note, type ProjectLimits } from '../lib/api'
 import { Drafts } from '../lib/drafts'
 import { fmtTime } from '../lib/audio'
 import { useNavigate } from 'react-router-dom'
@@ -24,14 +24,14 @@ const FONT_MIN = 14, FONT_MAX = 72
 // ---------- arkusze projektu ----------
 export function useNotes(projectId: string) {
   const toast = useToast()
-  const [notes, reload] = useData(() => listNotes(projectId), [projectId])
+  const [notes, reload] = useData(async () => { await syncDraftFiles(projectId); return listNotes(projectId) }, [projectId])
   const [limits, reloadLimits] = useData<ProjectLimits>(() => getProjectLimits(projectId), [projectId])
   const [local, setLocal] = useState<Record<string, string>>({}) // treść w trakcie pisania (przed zapisem)
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
   const warned = useRef(false) // o braku internetu mówimy raz, nie po każdej przerwie w pisaniu
   const draftsRef = useRef<Drafts | null>(null)
   const drafts = draftsRef.current ??= new Drafts({
-    load: noteBody, save: (id, body) => saveNote(id, { body }), max: NOTE_CHARS,
+    load: noteBody, save: (id, body) => saveNote(id, { body }), max: NOTE_CHARS, persist: (id, d) => void saveDraftFile(projectId, id, d),
     merged: (id, body) => { setLocal((l) => ({ ...l, [id]: body })); toast('Ten tekst zmieniono też na innym urządzeniu. Obie wersje są w arkuszu, jedna pod drugą.') },
   })
 
