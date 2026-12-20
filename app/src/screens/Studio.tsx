@@ -25,10 +25,12 @@ import { BeatRow, beatName, beatInfo, pickAndUploadBeat, BEAT_ACCEPT } from './B
 const mixKey = (id: string) => `brd-mix-${id}`
 const mainKey = (id: string) => `brd-main-take-${id}`
 
-async function download(blob: Blob, name: string, toast: (t: string, err?: boolean) => void) {
+// `warn`: ostrzeżenie o treści pliku, w tym samym komunikacie co wynik zapisu (drugi komunikat zastąpiłby pierwszy).
+async function download(blob: Blob, name: string, toast: (t: string, err?: boolean) => void, warn = '') {
   try {
     const r = await saveFile(blob, name)
-    if (r === 'downloaded') toast('Plik zapisany w Pobranych')
+    if (r === 'downloaded') toast(['Plik zapisany w Pobranych', warn].filter(Boolean).join('. '), !!warn)
+    else if (r === 'shared' && warn) toast(warn, true)
   } catch (e) { toast(`Nie udało się zapisać pliku: ${errText(e)}`, true) }
 }
 
@@ -739,9 +741,9 @@ export default function Studio() {
     try {
       const { blob, name, missing } = await exportProject(id, setBackupStep)
       const mb = (blob.size / 1048576).toFixed(1).replace('.', ',')
-      if (to === 'device') toast(`Kopia zapisana (${mb} MB): ${await saveToDevice(blob, name)}`)
-      else await download(blob, name, toast)
-      if (missing.length) toast(`Uwaga: w kopii brakuje plików, których nie udało się odczytać: ${missing.join(', ')}.`, true)
+      const warn = missing.length ? `Uwaga: w kopii brakuje plików, których nie udało się odczytać: ${missing.join(', ')}.` : ''
+      if (to === 'device') toast([`Kopia zapisana (${mb} MB): ${await saveToDevice(blob, name)}`, warn].filter(Boolean).join('. '), !!warn)
+      else await download(blob, name, toast, warn)
     } catch (e) { toast(errText(e), true) } finally { setBackupBusy(null); setBackupStep('') }
   }
   const [clipAudio, setClipAudio] = useState<AudioBuffer | null>(null)
