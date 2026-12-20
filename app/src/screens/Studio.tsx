@@ -37,6 +37,8 @@ const nextTakeNo = (takes: Asset[]) =>
   Math.max(takes.length, ...takes.map((t) => Number(/(\d+)$/.exec(String(t.meta.name ?? ''))?.[1] ?? 0))) + 1
 
 const CAL_HINT = 'brd-kalibracja-propozycja'
+const BEAT_RETRY_MS = [2000, 4000, 8000, 15000, 30000, 60000]
+
 export default function Studio() {
   const { id = '' } = useParams()
   const nav = useNavigate()
@@ -99,22 +101,28 @@ export default function Studio() {
   // Bit: podpisany adres + pobranie z limitem czasu. Błąd = komunikat i „Spróbuj ponownie” (nie wieczne „Wczytuję bit…”).
   const [beatErr, setBeatErr] = useState(false)
   const [beatTry, setBeatTry] = useState(0)
+  const beatAuto = useRef({ id: '', n: 0 }) // samoczynne próby z rzędu dla tego bitu; 0 = pierwsza albo ręczna
   useEffect(() => {
     let live = true
     setBeatBuf(null); setBeatErr(false)
+    if (beatAuto.current.id !== (beat?.id ?? '')) beatAuto.current = { id: beat?.id ?? '', n: 0 }
     if (beat) withTimeout(assetUrl(beat), LOAD_TIMEOUT_MS)
       .then((u) => { if (!u) throw new Error('brak adresu bitu'); return loadBuffer(u) })
       .then((b) => { if (live) setBeatBuf(b) })
-      .catch(() => { if (live) { setBeatErr(true); toast('Nie udało się wczytać bitu. Sprawdź internet i spróbuj ponownie.', true) } })
+      .catch(() => { if (live) { setBeatErr(true); if (!beatAuto.current.n) toast('Nie udało się wczytać bitu. Sprawdź internet i spróbuj ponownie.', true) } })
     return () => { live = false }
   }, [beat?.id, beatTry]) // eslint-disable-line react-hooks/exhaustive-deps
-  // po odzyskaniu internetu bit wczytuje się sam, bez szukania przycisku „Spróbuj ponownie”
+  // Bit wczytuje się sam po powrocie internetu. Zdarzenie „online” bywa za wczesne (sieć jeszcze nie działa)
+  // albo przychodzi w trakcie wiszącej próby, więc są też próby co jakiś czas, coraz rzadziej i bez komunikatu.
   useEffect(() => {
     if (!beatErr) return
-    const again = () => setBeatTry((x) => x + 1)
-    window.addEventListener('online', again)
-    return () => window.removeEventListener('online', again)
-  }, [beatErr])
+    const again = () => { beatAuto.current.n++; setBeatTry((x) => x + 1) }
+    const online = () => { beatAuto.current.n = 0; again() }
+    const visible = () => { if (!document.hidden && navigator.onLine) again() }
+    const t = setTimeout(visible, BEAT_RETRY_MS[Math.min(beatAuto.current.n, BEAT_RETRY_MS.length - 1)])
+    window.addEventListener('online', online); document.addEventListener('visibilitychange', visible)
+    return () => { clearTimeout(t); window.removeEventListener('online', online); document.removeEventListener('visibilitychange', visible) }
+  }, [beatErr, beatTry])
   // Bufory nagrań w użyciu (baza + dogrywki każdej ścieżki); niepotrzebne są zwalniane z pamięci.
   const bufCache = useRef(new Map<string, AudioBuffer>())
   const [bufTick, setBufTick] = useState(0)
@@ -226,7 +234,7 @@ export default function Studio() {
     const quiet = tooQuiet(need)
     const changed = Math.abs(g - mix.vocalGain) >= 0.05
     if (changed) setMix((m) => ({ ...m, vocalGain: g }))
-    const note = quiet ? 'Nagranie jest bardzo ciche – nawet na maksymalnym suwaku wokal będzie pod bitem. Nagraj bliżej mikrofonu.'
+    const note = quiet ? 'Wokal trafił do miksu, ale jest cichy i nawet na maksymalnym suwaku będzie pod bitem. Nagraj bliżej mikrofonu.'
       : changed ? 'Wyrównałem głośność wokalu do bitu.' : ''
     if (!note) return
     const prev = lastSaveMsg.current && performance.now() - lastSaveMsg.current.at < 5000 ? lastSaveMsg.current.msg : ''
@@ -845,7 +853,7 @@ export default function Studio() {
                 {playing === 'beat' ? <Pause size={20} /> : beatBuf ? <Play size={20} style={{ marginLeft: 2 }} /> : beatErr ? <Music2 size={18} /> : <Loader2 size={18} className="spin" />}
               </button>
               <div className="grow"><div className="item-title ellipsis">{beatName(beat)}</div><div className="item-sub">{beatInfo(beat)}</div></div>
-              {beatErr && <button className="btn sm" onClick={() => setBeatTry((x) => x + 1)}>Spróbuj ponownie</button>}
+              {beatErr && <button className="btn sm" onClick={() => { beatAuto.current.n = 0; setBeatTry((x) => x + 1) }}>Spróbuj ponownie</button>}
             </div>
             <Wave data={beatPeaks} progress={progress} height={48} dur={beatBuf ? songDur : 0} onSeek={seekTo} />
             {beatBuf && timeRow}
