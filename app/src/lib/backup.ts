@@ -2,10 +2,11 @@
 // Plik zapisujesz przez „Udostępnij” (Pliki, iCloud, Dysk Google) – bez naszego serwera. Import tworzy nowy projekt.
 import { zip, unzip, strToU8, strFromU8 } from 'fflate'
 import {
-  getProject, createProject, updateProject, listAssets, assetUrl, uploadAsset, listNotes, createNote, saveNote,
+  getProject, createProject, updateProject, listAssets, assetUrl, uploadAsset, listNotes, createNote, saveNote, syncDraftFiles,
   listTracks, createTrack, updateTrack, listCatalog, isCatalog, NOTE_CHARS, type Asset, type Track, type TrackRole,
 } from './api'
 import { fileToMp3 } from './mp3'
+import { draftBody } from './drafts'
 
 const FORMAT = 'brdproj'
 const VERSION = 1
@@ -24,20 +25,22 @@ const zipAsync = (files: Record<string, Uint8Array>) => new Promise<Uint8Array>(
 const unzipAsync = (d: Uint8Array) => new Promise<Record<string, Uint8Array>>((res, rej) => unzip(d, (e, f) => (e ? rej(e) : res(f))))
 const extOf = (mime: string) => (mime.includes('wav') ? 'wav' : mime.includes('mpeg') ? 'mp3' : mime.includes('mp4') ? 'm4a' : 'bin')
 
-export async function exportProject(id: string, onStep?: (t: string) => void): Promise<{ blob: Blob; name: string }> {
+export async function exportProject(id: string, onStep?: (t: string) => void): Promise<{ blob: Blob; name: string; missing: string[] }> {
   const p = await getProject(id)
   if (!p) throw new Error('Nie ma takiego projektu')
   onStep?.('Zbieram nagrania')
+  await syncDraftFiles(id) // niewysłane teksty po nagłym zamknięciu aplikacji
   const [assets, notes, tracks] = await Promise.all([listAssets({ projectId: id }), listNotes(id), listTracks(id)])
   const files: Record<string, Uint8Array> = {}
   const list: Manifest['assets'] = []
+  const missing: string[] = [] // pliki, których nie udało się odczytać: kopia powstaje bez nich, ale z ostrzeżeniem
   // nagrania i mastery z telefonu (kopie w chmurze pomijamy – to te same pliki)
   const own = p.beat_asset_id ? (await listAssets({ kind: 'beat' })).find((a) => a.id === p.beat_asset_id) ?? null : null
   for (const a of [...assets.filter((x) => x.kind !== 'beat' && !x.meta.cloud_of), ...(own && !isCatalog(own) ? [own] : [])]) {
-    const u = await assetUrl(a)
-    if (!u) continue
     onStep?.(`Kompresuję nagrania (${list.length + 1})`)
-    const raw = await (await fetch(u)).blob()
+    // w aplikacji na iPhonie dobry plik też ma status 0, więc liczy się kod błędu i pusty plik, nie `ok`
+    const raw = await assetUrl(a).then(async (u) => { if (!u) return null; const r = await fetch(u); return r.status >= 400 ? null : r.blob() }).catch(() => null)
+    if (!raw?.size) { missing.push(String(a.meta.name ?? 'nagranie')); continue }
     const rawMime = String(a.meta.mime || raw.type || 'audio/wav')
     // nagrania w kopii zawsze jako MP3 – kopia jest ok. 10× mniejsza; nieudana kompresja zostawia oryginał
     const b = /wav|wave|pcm/i.test(rawMime) ? await fileToMp3(new Blob([raw], { type: 'audio/wav' })).catch(() => raw) : raw
@@ -54,14 +57,14 @@ export async function exportProject(id: string, onStep?: (t: string) => void): P
   const m: Manifest = {
     format: FORMAT, version: VERSION, created_at: new Date().toISOString(),
     project: { title: p.title, bpm: p.bpm, musical_key: p.musical_key, catalog_beat_id: p.catalog_beat_id ?? null, own_beat: own?.id ?? null },
-    notes: notes.map((n) => ({ title: n.title, body: n.body })),
+    notes: notes.map((n) => ({ title: n.title, body: draftBody(n.id) ?? n.body })),
     tracks: tracks.map((t) => ({ id: t.id, name: t.name, role: t.role, gain: t.gain, pan: t.pan, muted: t.muted })),
     assets: list, settings,
   }
   files['projekt.json'] = strToU8(JSON.stringify(m, null, 1))
   onStep?.('Pakuję')
   const data = await zipAsync(files)
-  return { blob: new Blob([data as BlobPart], { type: 'application/zip' }), name: `${p.title || 'BRD'} - kopia.brdproj` }
+  return { blob: new Blob([data as BlobPart], { type: 'application/zip' }), name: `${p.title || 'BRD'} - kopia.brdproj`, missing }
 }
 
 export interface ImportResult { projectId: string; skipped: string[]; moved: string[] }

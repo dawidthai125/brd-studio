@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { ChevronLeft, FolderOpen, Music2, Plus, UserRound, Disc3 } from 'lucide-react'
 import { GLYPH, GLYPH_VIEWBOX } from './glyph'
@@ -39,7 +39,9 @@ type Toast = { text: string; err?: boolean } | null
 const ToastCtx = createContext<(text: string, err?: boolean) => void>(() => {})
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [t, setT] = useState<Toast>(null)
-  const show = useCallback((text: string, err?: boolean) => { setT({ text, err }); setTimeout(() => setT(null), 3200) }, [])
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  // Nowy komunikat ma własny czas (wcześniej gasił go zegar poprzedniego), a długi zostaje dłużej.
+  const show = useCallback((text: string, err?: boolean) => { clearTimeout(timer.current); setT({ text, err }); timer.current = setTimeout(() => setT(null), Math.min(8000, Math.max(3200, text.length * 55))) }, [])
   return <ToastCtx.Provider value={show}>{children}{t && <div className={'toast' + (t.err ? ' err' : '')}>{t.text}</div>}<AskHost /></ToastCtx.Provider>
 }
 

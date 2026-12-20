@@ -6,7 +6,8 @@ import { purchase, restore, IOS, SUB_ID } from './store'
 import { nativeSignIn, appleAuthCode, APPLE_AVAILABLE, LoginCancelled } from './social'
 import { deviceId } from './device'
 import { Capacitor } from '@capacitor/core'
-import { isLocal, localList, localSave, localUrl, localBlob, localDelete, localDeleteProject, localWipe, localPatch, localChoiceSave, localChoices } from './local'
+import { isLocal, localList, localSave, localUrl, localBlob, localDelete, localDeleteProject, localWipe, localPatch, localChoiceSave, localChoices, localDraftSave, localDrafts } from './local'
+import { clearDrafts, syncDraft, type DraftFile } from './drafts'
 
 export type AssetKind = 'beat' | 'take' | 'mix' | 'master'
 export interface Project { id: string; title: string; bpm: number | null; musical_key: string | null; beat_asset_id: string | null; catalog_beat_id?: string | null; updated_at: string }
@@ -166,7 +167,7 @@ export async function deleteAccount() {
   // Komunikat pokaże ekran startowy (po wylogowaniu Konto znika razem z powiadomieniami).
   // Tylko tutaj – zwykłe „Wyloguj” nie może mówić, że konto usunięto.
   sessionStorage.setItem('brd-konto-usuniete', '1')
-  cacheClear()
+  cacheClear(); clearDrafts()
   await supabase!.auth.signOut()
 }
 export async function startDemo() { const s = load(); s.user = 'demo@brd.studio'; save(s); changed() }
@@ -607,6 +608,31 @@ export async function saveNote(id: string, patch: { title?: string; body?: strin
   if (DEMO) { const all = demoNotes(); const n = all.find((x) => x.id === id); if (n) Object.assign(n, p, { updated_at: now() }); localStorage.setItem(demoNotesKey, JSON.stringify(all)); return }
   const { error } = await supabase!.from('project_notes').update(p).eq('id', id)
   if (error) throw error
+  // kopia na czas bez internetu też dostaje nową treść (inaczej bez sieci wracał tekst sprzed zmian)
+  const pre = cacheKey('notes:')
+  if (pre) for (const k of Object.keys(localStorage).filter((x) => x.startsWith(pre))) {
+    try { const l = JSON.parse(localStorage.getItem(k)!) as Note[]; if (l.some((n) => n.id === id)) localStorage.setItem(k, JSON.stringify(l.map((n) => (n.id === id ? { ...n, ...p } : n)))) } catch { /* bez kopii */ }
+  }
+}
+// Szkic także w pliku: localStorage trafia na dysk po ok. 1 s i zamknięcie aplikacji zaraz po pisaniu gubiło tekst.
+export async function saveDraftFile(projectId: string, id: string, d: DraftFile) {
+  try { const me = DEMO ? 'demo' : localStorage.getItem(LAST_UID) ?? await myId(); if (me) await localDraftSave(me, projectId, id, d) } catch { /* zostaje localStorage */ }
+}
+// Raz na uruchomienie aplikacji, przed pokazaniem arkuszy: później localStorage w tej samej sesji jest zawsze aktualny.
+const draftsSynced = new Map<string, Promise<void>>()
+export async function syncDraftFiles(projectId: string) {
+  const me = DEMO ? 'demo' : localStorage.getItem(LAST_UID) ?? await myId().catch(() => null); if (!me) return
+  const key = `${me}/${projectId}`
+  let p = draftsSynced.get(key)
+  if (!p) { p = localDrafts(me, projectId).then((m) => m.forEach((d, id) => syncDraft(id, d)), () => {}); draftsSynced.set(key, p) }
+  await p
+}
+// Aktualna treść na serwerze (bez kopii z telefonu); null = arkusza już nie ma.
+export async function noteBody(id: string): Promise<string | null> {
+  if (DEMO) return demoNotes().find((n) => n.id === id)?.body ?? null
+  const { data, error } = await supabase!.from('project_notes').select('body').eq('id', id).maybeSingle()
+  if (error) throw error
+  return data ? String(data.body ?? '') : null
 }
 export async function deleteNote(id: string) {
   if (DEMO) { localStorage.setItem(demoNotesKey, JSON.stringify(demoNotes().filter((n) => n.id !== id))); return }
