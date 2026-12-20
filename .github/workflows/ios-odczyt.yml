@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { nazwa: nowe, ref: '82e12cb' }
+          - { nazwa: nowe, ref: '6614a43de9bf9c32dd12d31df031978a1bd8ab25' }
     name: ${{ matrix.nazwa }}
     steps:
       - uses: actions/checkout@v4
