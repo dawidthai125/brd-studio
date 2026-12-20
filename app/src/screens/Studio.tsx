@@ -119,7 +119,8 @@ export default function Studio() {
     const again = () => { beatAuto.current.n++; setBeatTry((x) => x + 1) }
     const online = () => { beatAuto.current.n = 0; again() }
     const visible = () => { if (!document.hidden && navigator.onLine) again() }
-    const t = setTimeout(visible, BEAT_RETRY_MS[Math.min(beatAuto.current.n, BEAT_RETRY_MS.length - 1)])
+    // n liczy też próbę zaraz po „online”, więc po niej (n = 1) obowiązuje pierwszy odstęp
+    const t = setTimeout(visible, BEAT_RETRY_MS[Math.min(Math.max(beatAuto.current.n - 1, 0), BEAT_RETRY_MS.length - 1)])
     window.addEventListener('online', online); document.addEventListener('visibilitychange', visible)
     return () => { clearTimeout(t); window.removeEventListener('online', online); document.removeEventListener('visibilitychange', visible) }
   }, [beatErr, beatTry])
