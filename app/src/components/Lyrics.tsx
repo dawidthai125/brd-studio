@@ -2,7 +2,8 @@
 // (odliczanie, przybliżanie palcami, powolne przewijanie z regulowaną prędkością).
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Plus, Trash2, Maximize2, Minimize2, Play, Pause, Square, Loader2, Lock, Minus } from 'lucide-react'
-import { listNotes, createNote, saveNote, deleteNote, getProjectLimits, buyProjectSlot, buyCloudProjectSlot, buyTrackSlots, limitError, NOTE_CHARS, type Note, type ProjectLimits } from '../lib/api'
+import { listNotes, createNote, saveNote, noteBody, isOffline, deleteNote, getProjectLimits, buyProjectSlot, buyCloudProjectSlot, buyTrackSlots, limitError, NOTE_CHARS, type Note, type ProjectLimits } from '../lib/api'
+import { Drafts } from '../lib/drafts'
 import { fmtTime } from '../lib/audio'
 import { useNavigate } from 'react-router-dom'
 import { planPath, useFree } from './free'
@@ -27,29 +28,42 @@ export function useNotes(projectId: string) {
   const [limits, reloadLimits] = useData<ProjectLimits>(() => getProjectLimits(projectId), [projectId])
   const [local, setLocal] = useState<Record<string, string>>({}) // treść w trakcie pisania (przed zapisem)
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
-  const pendingRef = useRef<Record<string, string>>({})
+  const warned = useRef(false) // o braku internetu mówimy raz, nie po każdej przerwie w pisaniu
+  const draftsRef = useRef<Drafts | null>(null)
+  const drafts = draftsRef.current ??= new Drafts({
+    load: noteBody, save: (id, body) => saveNote(id, { body }), max: NOTE_CHARS,
+    merged: (id, body) => { setLocal((l) => ({ ...l, [id]: body })); toast('Ten tekst zmieniono też na innym urządzeniu. Obie wersje są w arkuszu, jedna pod drugą.') },
+  })
 
   const flush = useCallback(async (id: string) => {
     clearTimeout(timers.current[id])
-    const body = pendingRef.current[id]
-    if (body == null) return
-    delete pendingRef.current[id]
-    try { await saveNote(id, { body }) } catch (e) { pendingRef.current[id] = body; toast(`Nie zapisałem tekstu: ${errText(e)}`, true) }
-  }, [toast])
+    try { await drafts.flush(id); warned.current = false } catch (e) {
+      if (!isOffline(e)) { toast(`Nie zapisałem tekstu: ${errText(e)}. Zostaje w telefonie, spróbuję ponownie.`, true); return }
+      if (!warned.current) { warned.current = true; toast('Brak internetu. Tekst jest zapisany w telefonie i wyśle się sam po powrocie sieci.') }
+    }
+  }, [toast, drafts])
   const edit = (id: string, body: string) => {
     const b = body.slice(0, NOTE_CHARS)
+    drafts.edit(id, b, notes?.find((n) => n.id === id)?.body ?? '')
     setLocal((l) => ({ ...l, [id]: b }))
-    pendingRef.current[id] = b
     clearTimeout(timers.current[id])
     timers.current[id] = setTimeout(() => void flush(id), 700)
   }
-  // zapisz przy wyjściu z ekranu i przy schowaniu aplikacji
+  // niewysłany tekst z poprzedniego otwarcia: pokaż go od razu i wyślij
   useEffect(() => {
-    const all = () => Object.keys(pendingRef.current).forEach((id) => void flush(id))
-    const onHide = () => { if (document.hidden) all() }
-    document.addEventListener('visibilitychange', onHide)
-    return () => { document.removeEventListener('visibilitychange', onHide); all() }
-  }, [flush])
+    for (const n of notes ?? []) {
+      if (drafts.pending().includes(n.id)) continue
+      const body = drafts.restore(n.id); if (body == null) continue
+      setLocal((l) => ({ ...l, [n.id]: body })); void flush(n.id)
+    }
+  }, [notes, drafts, flush])
+  // zapisz przy wyjściu z ekranu, przy schowaniu aplikacji i po powrocie internetu
+  useEffect(() => {
+    const all = () => drafts.pending().forEach((id) => void flush(id))
+    const onVis = () => all()
+    document.addEventListener('visibilitychange', onVis); window.addEventListener('online', all)
+    return () => { document.removeEventListener('visibilitychange', onVis); window.removeEventListener('online', all); all() }
+  }, [flush, drafts])
 
   const bodyOf = (n: Note) => local[n.id] ?? n.body
   const add = async (): Promise<Note | null> => {
@@ -57,8 +71,8 @@ export function useNotes(projectId: string) {
     catch (e) { toast(limitError(e) ?? errText(e), true); return null }
   }
   const remove = async (n: Note) => {
-    clearTimeout(timers.current[n.id]); delete pendingRef.current[n.id]
-    try { await deleteNote(n.id); reload() } catch (e) { toast(errText(e), true) }
+    clearTimeout(timers.current[n.id])
+    try { await deleteNote(n.id); drafts.drop(n.id); reload() } catch (e) { toast(errText(e), true) }
   }
   const rename = async (n: Note, title: string) => { try { await saveNote(n.id, { title }); reload() } catch (e) { toast(errText(e), true) } }
   return { notes, limits, bodyOf, edit, add, remove, rename, reload, reloadLimits }

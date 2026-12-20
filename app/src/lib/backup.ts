@@ -6,6 +6,7 @@ import {
   listTracks, createTrack, updateTrack, listCatalog, isCatalog, NOTE_CHARS, type Asset, type Track, type TrackRole,
 } from './api'
 import { fileToMp3 } from './mp3'
+import { draftBody } from './drafts'
 
 const FORMAT = 'brdproj'
 const VERSION = 1
@@ -55,7 +56,7 @@ export async function exportProject(id: string, onStep?: (t: string) => void): P
   const m: Manifest = {
     format: FORMAT, version: VERSION, created_at: new Date().toISOString(),
     project: { title: p.title, bpm: p.bpm, musical_key: p.musical_key, catalog_beat_id: p.catalog_beat_id ?? null, own_beat: own?.id ?? null },
-    notes: notes.map((n) => ({ title: n.title, body: n.body })),
+    notes: notes.map((n) => ({ title: n.title, body: draftBody(n.id) ?? n.body })),
     tracks: tracks.map((t) => ({ id: t.id, name: t.name, role: t.role, gain: t.gain, pan: t.pan, muted: t.muted })),
     assets: list, settings,
   }
