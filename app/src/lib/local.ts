@@ -17,20 +17,71 @@ const toBase64 = (b: Blob) => new Promise<string>((res, rej) => {
 const root = (uid: string) => `brd/${uid}`
 const indexPath = (uid: string) => `${root(uid)}/index.json`
 
-let cache: { uid: string; items: Asset[] } | null = null
+// Spis nagrań ma kopię (index.bak.json), zapisywaną zawsze po głównym pliku: przerwany zapis (ubicie aplikacji, brak
+// miejsca) psuje najwyżej jeden z nich. Dawniej nieczytelny spis był brany za pusty i następny zapis kasował z listy
+// wszystkie wcześniejsze nagrania.
+const backupPath = (uid: string) => `${root(uid)}/index.bak.json`
+let cache: { uid: string; items: Asset[]; backedUp: boolean } | null = null
+let loading: { uid: string; p: Promise<Asset[]> } | null = null
+const missing = (e: unknown) => /not exist|OS-PLUG-FILE-0008/i.test(`${(e as Error)?.message} ${(e as { code?: string })?.code}`)
+
+async function readItems(path: string): Promise<Asset[] | null> {
+  const { Filesystem, Directory, Encoding } = await fs()
+  try {
+    const v = JSON.parse((await Filesystem.readFile({ path, directory: Directory.Data, encoding: Encoding.UTF8 })).data as string)
+    return Array.isArray(v) ? v : null
+  } catch { return null }
+}
+const MIME: Record<string, string> = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', ogg: 'audio/ogg', webm: 'audio/webm' }
+// Odtworzenie spisu: kopia + pliki, których w niej nie ma. Błąd odczytu katalogu przerywa (nie wolno uznać spisu za pusty).
+async function rebuild(uid: string): Promise<Asset[]> {
+  const { Filesystem, Directory } = await fs()
+  const ls = (path: string) => Filesystem.readdir({ path, directory: Directory.Data }).then((r) => r.files, (e) => { if (missing(e)) return []; throw e })
+  const top = await ls(root(uid))
+  if (!top.length) return []
+  const found = new Map<string, Asset>()
+  for (const d of top.filter((f) => f.type === 'directory')) for (const f of await ls(`${root(uid)}/${d.name}`)) {
+    const m = /^([0-9a-f-]{36})\.(\w+)$/i.exec(f.name)
+    if (!m || !MIME[m[2]] || !f.size) continue
+    const path = `${root(uid)}/${d.name}/${f.name}`
+    found.set('local:' + path, { id: m[1], project_id: d.name === 'bez-projektu' ? null : d.name, kind: 'take', source: 'record', storage_path: 'local:' + path, duration_s: null,
+      meta: { local: true, mime: MIME[m[2]], recovered: true }, created_at: new Date(f.mtime || Date.now()).toISOString() })
+  }
+  const kept = ((await readItems(backupPath(uid))) ?? []).filter((a) => found.delete(a.storage_path))
+  const lost = [...found.values()].sort((a, b) => a.created_at.localeCompare(b.created_at))
+  lost.forEach((a, i) => { a.meta.name = `Odzyskane nagranie ${i + 1}` })
+  return [...lost.reverse(), ...kept]
+}
 async function readIndex(uid: string): Promise<Asset[]> {
   if (cache?.uid === uid) return cache.items
-  const { Filesystem, Directory, Encoding } = await fs()
-  let items: Asset[] = []
-  try { items = JSON.parse((await Filesystem.readFile({ path: indexPath(uid), directory: Directory.Data, encoding: Encoding.UTF8 })).data as string) } catch { items = [] }
-  cache = { uid, items }
-  return items
+  if (loading?.uid === uid) return loading.p
+  const p = (async () => {
+    const main = await readItems(indexPath(uid))
+    const items = main ?? await rebuild(uid)
+    cache = { uid, items, backedUp: false }
+    if (!main && items.length) await writeIndex(uid, items).catch(() => {})
+    return items
+  })().finally(() => { loading = null })
+  loading = { uid, p }
+  return p
 }
 async function writeIndex(uid: string, items: Asset[]) {
   const { Filesystem, Directory, Encoding } = await fs()
-  await Filesystem.writeFile({ path: indexPath(uid), directory: Directory.Data, encoding: Encoding.UTF8, recursive: true, data: JSON.stringify(items) })
-  cache = { uid, items }
+  const put = (path: string, v: Asset[]) => Filesystem.writeFile({ path, directory: Directory.Data, encoding: Encoding.UTF8, recursive: true, data: JSON.stringify(v) })
+  // pierwszy zapis po starcie: kopia dotychczasowego spisu, zanim ruszymy główny plik
+  if (cache?.uid === uid && !cache.backedUp && cache.items.length) await put(backupPath(uid), cache.items).catch(() => {})
+  await put(indexPath(uid), items)
+  cache = { uid, items, backedUp: true }
+  await put(backupPath(uid), items).catch(() => {})
 }
+// Zmiany spisu po kolei: dwie naraz (np. zapis nagrania i opis innego) nadpisywały się nawzajem.
+let indexQueue: Promise<unknown> = Promise.resolve()
+function queued<T>(fn: () => Promise<T>): Promise<T> {
+  const p = indexQueue.then(fn)
+  indexQueue = p.catch(() => {})
+  return p
+}
+const changeIndex = (uid: string, fn: (items: Asset[]) => Asset[]) => queued(async () => writeIndex(uid, fn(await readIndex(uid))))
 
 export const isLocal = (a: Asset) => a.storage_path.startsWith('local:')
 const filePath = (a: Asset) => a.storage_path.slice('local:'.length)
@@ -41,19 +92,22 @@ export async function localList(uid: string, filter: { projectId?: string; kind?
 
 export async function localSave(uid: string, blob: Blob, kind: AssetKind, projectId: string | null, meta: Record<string, unknown>, source: string, ext: string): Promise<Asset> {
   const { Filesystem, Directory } = await fs()
+  // spis wczytany przed zapisem pliku: inaczej odtwarzanie spisu wzięłoby ten plik za zgubione nagranie i go zdublowało
+  await readIndex(uid)
   const id = crypto.randomUUID()
   const path = `${root(uid)}/${projectId ?? 'bez-projektu'}/${id}.${ext}`
   await Filesystem.writeFile({ path, directory: Directory.Data, recursive: true, data: await toBase64(blob.slice(0, CHUNK)) })
   for (let o = CHUNK; o < blob.size; o += CHUNK) await Filesystem.appendFile({ path, directory: Directory.Data, data: await toBase64(blob.slice(o, o + CHUNK)) })
   const a: Asset = { id, project_id: projectId, kind, source, storage_path: 'local:' + path, duration_s: (meta.duration as number) ?? null,
     meta: { ...meta, local: true, mime: blob.type }, created_at: new Date().toISOString() }
-  await writeIndex(uid, [a, ...(await readIndex(uid))])
+  // bez wpisu w spisie plik byłby niewidoczny i zajmował miejsce (ponowna próba zapisuje go od nowa)
+  try { await changeIndex(uid, (items) => [a, ...items.filter((x) => x.id !== id)]) }
+  catch (e) { await Filesystem.deleteFile({ path, directory: Directory.Data }).catch(() => {}); throw e }
   return a
 }
 
 export async function localPatch(uid: string, id: string, meta: Record<string, unknown>) {
-  const items = await readIndex(uid)
-  await writeIndex(uid, items.map((a) => (a.id === id ? { ...a, meta: { ...a.meta, ...meta } } : a)))
+  await changeIndex(uid, (items) => items.map((a) => (a.id === id ? { ...a, meta: { ...a.meta, ...meta } } : a)))
 }
 
 // Wybrane podejście (gwiazdka) każdej ścieżki: mały plik obok nagrań projektu. localStorage WebView trafia na dysk
@@ -100,16 +154,18 @@ export async function localBlob(a: Asset): Promise<Blob> {
 
 export async function localDelete(uid: string, a: Asset) {
   const { Filesystem, Directory } = await fs()
+  await changeIndex(uid, (items) => items.filter((x) => x.id !== a.id))
   await Filesystem.deleteFile({ path: filePath(a), directory: Directory.Data }).catch(() => {})
-  await writeIndex(uid, (await readIndex(uid)).filter((x) => x.id !== a.id))
 }
 export async function localDeleteProject(uid: string, projectId: string) {
   const { Filesystem, Directory } = await fs()
+  await changeIndex(uid, (items) => items.filter((x) => x.project_id !== projectId))
   await Filesystem.rmdir({ path: `${root(uid)}/${projectId}`, directory: Directory.Data, recursive: true }).catch(() => {})
-  await writeIndex(uid, (await readIndex(uid)).filter((x) => x.project_id !== projectId))
 }
 export async function localWipe(uid: string) {
   const { Filesystem, Directory } = await fs()
-  await Filesystem.rmdir({ path: root(uid), directory: Directory.Data, recursive: true }).catch(() => {})
-  cache = null
+  await queued(async () => {
+    await Filesystem.rmdir({ path: root(uid), directory: Directory.Data, recursive: true }).catch(() => {})
+    cache = null
+  })
 }

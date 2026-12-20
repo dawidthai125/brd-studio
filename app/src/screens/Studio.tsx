@@ -728,10 +728,11 @@ export default function Studio() {
     if (!(await ensureFull())) return
     setBackupBusy(to)
     try {
-      const { blob, name } = await exportProject(id, setBackupStep)
+      const { blob, name, missing } = await exportProject(id, setBackupStep)
       const mb = (blob.size / 1048576).toFixed(1).replace('.', ',')
       if (to === 'device') toast(`Kopia zapisana (${mb} MB): ${await saveToDevice(blob, name)}`)
       else await download(blob, name, toast)
+      if (missing.length) toast(`Uwaga: w kopii brakuje plików, których nie udało się odczytać: ${missing.join(', ')}.`, true)
     } catch (e) { toast(errText(e), true) } finally { setBackupBusy(null); setBackupStep('') }
   }
   const [clipAudio, setClipAudio] = useState<AudioBuffer | null>(null)
@@ -913,7 +914,7 @@ export default function Studio() {
                 {takeLoading === t.id ? <Loader2 size={18} className="spin" /> : playing === `take:${t.id}` ? <Pause size={18} /> : <Play size={18} style={{ marginLeft: 2 }} />}
               </button>
               <div className="grow"><div className="item-title small">{(t.meta.name as string) ?? 'Podejście'}</div>
-                <div className="item-sub">{pr ? (t.meta.active !== false ? `zastępuje ${fmtTime(pr.from)}–${fmtTime(pr.to)} w miksie` : 'wyłączona z miksu') : `${fmtTime(Number(t.duration_s ?? 0))}${isBase ? ' · w miksie' : ''}`}{t.meta.clipped ? ' · przester' : ''}{t.meta.quiet ? ' · bardzo ciche' : t.meta.silent ? ' · bez dźwięku' : ''}</div></div>
+                <div className="item-sub">{pr ? (t.meta.active !== false ? `zastępuje ${fmtTime(pr.from)}–${fmtTime(pr.to)} w miksie` : 'wyłączona z miksu') : `${t.meta.recovered ? 'odzyskane z pamięci telefonu' : fmtTime(Number(t.duration_s ?? 0))}${isBase ? ' · w miksie' : ''}`}{t.meta.clipped ? ' · przester' : ''}{t.meta.quiet ? ' · bardzo ciche' : t.meta.silent ? ' · bez dźwięku' : ''}</div></div>
               <button className="icon-btn" onClick={async () => { if (await ask({ title: pr ? 'Usunąć tę dogrywkę?' : 'Usunąć to podejście?', ok: 'Usuń', danger: true })) { if (playing === `take:${t.id}`) stopPlay(); await deleteAsset(t) } }} aria-label="Usuń"><Trash2 size={18} /></button>
             </div>
           )

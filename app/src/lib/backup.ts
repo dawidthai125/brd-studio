@@ -24,20 +24,21 @@ const zipAsync = (files: Record<string, Uint8Array>) => new Promise<Uint8Array>(
 const unzipAsync = (d: Uint8Array) => new Promise<Record<string, Uint8Array>>((res, rej) => unzip(d, (e, f) => (e ? rej(e) : res(f))))
 const extOf = (mime: string) => (mime.includes('wav') ? 'wav' : mime.includes('mpeg') ? 'mp3' : mime.includes('mp4') ? 'm4a' : 'bin')
 
-export async function exportProject(id: string, onStep?: (t: string) => void): Promise<{ blob: Blob; name: string }> {
+export async function exportProject(id: string, onStep?: (t: string) => void): Promise<{ blob: Blob; name: string; missing: string[] }> {
   const p = await getProject(id)
   if (!p) throw new Error('Nie ma takiego projektu')
   onStep?.('Zbieram nagrania')
   const [assets, notes, tracks] = await Promise.all([listAssets({ projectId: id }), listNotes(id), listTracks(id)])
   const files: Record<string, Uint8Array> = {}
   const list: Manifest['assets'] = []
+  const missing: string[] = [] // pliki, których nie udało się odczytać: kopia powstaje bez nich, ale z ostrzeżeniem
   // nagrania i mastery z telefonu (kopie w chmurze pomijamy – to te same pliki)
   const own = p.beat_asset_id ? (await listAssets({ kind: 'beat' })).find((a) => a.id === p.beat_asset_id) ?? null : null
   for (const a of [...assets.filter((x) => x.kind !== 'beat' && !x.meta.cloud_of), ...(own && !isCatalog(own) ? [own] : [])]) {
-    const u = await assetUrl(a)
-    if (!u) continue
     onStep?.(`Kompresuję nagrania (${list.length + 1})`)
-    const raw = await (await fetch(u)).blob()
+    // w aplikacji na iPhonie dobry plik też ma status 0, więc liczy się kod błędu i pusty plik, nie `ok`
+    const raw = await assetUrl(a).then(async (u) => { if (!u) return null; const r = await fetch(u); return r.status >= 400 ? null : r.blob() }).catch(() => null)
+    if (!raw?.size) { missing.push(String(a.meta.name ?? 'nagranie')); continue }
     const rawMime = String(a.meta.mime || raw.type || 'audio/wav')
     // nagrania w kopii zawsze jako MP3 – kopia jest ok. 10× mniejsza; nieudana kompresja zostawia oryginał
     const b = /wav|wave|pcm/i.test(rawMime) ? await fileToMp3(new Blob([raw], { type: 'audio/wav' })).catch(() => raw) : raw
@@ -61,7 +62,7 @@ export async function exportProject(id: string, onStep?: (t: string) => void): P
   files['projekt.json'] = strToU8(JSON.stringify(m, null, 1))
   onStep?.('Pakuję')
   const data = await zipAsync(files)
-  return { blob: new Blob([data as BlobPart], { type: 'application/zip' }), name: `${p.title || 'BRD'} - kopia.brdproj` }
+  return { blob: new Blob([data as BlobPart], { type: 'application/zip' }), name: `${p.title || 'BRD'} - kopia.brdproj`, missing }
 }
 
 export interface ImportResult { projectId: string; skipped: string[]; moved: string[] }
