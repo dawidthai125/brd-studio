@@ -17,9 +17,11 @@ export function clipStats(pcm: Float32Array): { runs: number; samples: number; r
 // Wyraźny przester: kilka obciętych miejsc albo ≥ 0,01% próbek.
 export const isClipped = (s: { runs: number; ratio: number }) => s.runs >= 3 || s.ratio >= 1e-4
 
-// Nagranie bez dźwięku (mikrofon odcięty, zasłonięty albo zajęty): mniej niż 3 fragmenty po 100 ms głośniejsze
-// niż −60 dB RMS. Pojedynczy trzask przy starcie mikrofonu nie liczy się jako dźwięk; składowa stała jest pomijana.
-export function isSilent(pcm: Float32Array, sr: number): boolean {
+// Nagranie bez głosu: mniej niż 3 fragmenty po 100 ms głośniejsze niż próg RMS. Pojedynczy trzask przy starcie mikrofonu
+// nie liczy się jako dźwięk; składowa stała jest pomijana. Próg −60 dB = nic nie słychać (także cichy pokój bez śpiewu);
+// próg −90 dB (DEAD) = mikrofon nie podał sygnału: odcięty przez system albo zajęty. Działający mikrofon zawsze trochę szumi.
+export const QUIET = 1e-6, DEAD = 1e-9
+export function isSilent(pcm: Float32Array, sr: number, power = QUIET): boolean {
   const n = Math.max(1, Math.round(sr * 0.1)), need = Math.max(1, Math.min(3, Math.floor(pcm.length / n)))
   let loud = 0
   for (let i = 0; i < pcm.length; i += n) {
@@ -27,7 +29,7 @@ export function isSilent(pcm: Float32Array, sr: number): boolean {
     let s = 0, q = 0
     for (let j = i; j < e; j++) { s += pcm[j]; q += pcm[j] * pcm[j] }
     const m = s / (e - i)
-    if (q / (e - i) - m * m > 1e-6 && ++loud >= need) return false
+    if (q / (e - i) - m * m > power && ++loud >= need) return false
   }
   return true
 }

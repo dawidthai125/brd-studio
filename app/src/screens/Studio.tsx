@@ -79,8 +79,10 @@ export default function Studio() {
   const chosen = useRef(new Set<string>())
   const rememberBase = (tid: string, takeId: string, persist = true) => {
     localStorage.setItem(tid === MAIN_TRACK ? mainKey(id) : baseKey(tid), takeId)
-    if (tid === MAIN_TRACK) setMainId(takeId); else setBaseTick((x) => x + 1)
-    if (persist) { chosen.current.add(tid); void saveTakeChoice(id, tid, takeId) }
+    const show = () => { if (tid === MAIN_TRACK) setMainId(takeId); else setBaseTick((x) => x + 1) }
+    if (!persist) { show(); return }
+    // najpierw zlecenie zapisu pliku, dopiero potem przerysowanie ekranu (na słabszym telefonie trwa dziesiątki ms)
+    chosen.current.add(tid); void saveTakeChoice(id, tid, takeId); setTimeout(show, 0)
   }
   useEffect(() => {
     let on = true
@@ -106,6 +108,13 @@ export default function Studio() {
       .catch(() => { if (live) { setBeatErr(true); toast('Nie udało się wczytać bitu. Sprawdź internet i spróbuj ponownie.', true) } })
     return () => { live = false }
   }, [beat?.id, beatTry]) // eslint-disable-line react-hooks/exhaustive-deps
+  // po odzyskaniu internetu bit wczytuje się sam, bez szukania przycisku „Spróbuj ponownie”
+  useEffect(() => {
+    if (!beatErr) return
+    const again = () => setBeatTry((x) => x + 1)
+    window.addEventListener('online', again)
+    return () => window.removeEventListener('online', again)
+  }, [beatErr])
   // Bufory nagrań w użyciu (baza + dogrywki każdej ścieżki); niepotrzebne są zwalniane z pamięci.
   const bufCache = useRef(new Map<string, AudioBuffer>())
   const [bufTick, setBufTick] = useState(0)
@@ -571,7 +580,7 @@ export default function Studio() {
     setRecState('saving')
     try {
       const blob = await rec.current.stop()
-      const latency = rec.current.latency, bleed = rec.current.bleedDb, clipped = rec.current.clipped, silent = rec.current.silent
+      const latency = rec.current.latency, bleed = rec.current.bleedDb, clipped = rec.current.clipped, silent = rec.current.silent, dead = rec.current.dead
       rec.current.close(); rec.current = null
       const buf = await loadBuffer(blob)
       // podejście zapisujemy jako MP3 (ok. 10× mniej miejsca); gdyby kodowanie się nie udało – zostaje WAV
@@ -582,9 +591,9 @@ export default function Studio() {
       const punchName = punchRange ? `Dogrywka ${fmtTime(punchRange.from)}–${fmtTime(punchRange.to)}` : null
       const p: PendingTake = {
         blob: file, left: leftApp.current, deferred: false,
-        meta: { name: punchName ?? `Podejście ${nextTakeNo(fullOf(takesOf(recTrack.current)))}`, duration: Math.round(buf.duration * 10) / 10, latency, ...(bleed ? { bleed_removed_db: bleed } : {}), ...(clipped ? { clipped: true } : {}), ...(silent ? { silent: true } : {}),
+        meta: { name: punchName ?? `Podejście ${nextTakeNo(fullOf(takesOf(recTrack.current)))}`, duration: Math.round(buf.duration * 10) / 10, latency, ...(bleed ? { bleed_removed_db: bleed } : {}), ...(clipped ? { clipped: true } : {}), ...(silent ? { silent: true } : {}), ...(silent && !dead ? { quiet: true } : {}),
           at: recFrom.current, ...(recTrack.current !== MAIN_TRACK ? { track: recTrack.current } : {}), ...(punchRange ? { punch: punchRange } : {}) },
-        msg: silent ? 'Uwaga: w nagraniu nie ma dźwięku. Sprawdź, czy dostęp do mikrofonu w telefonie jest włączony, a mikrofon nie jest zasłonięty ani zajęty przez inną aplikację. Potem nagraj jeszcze raz.' : (bleed ? `Nagranie zapisane. Usunięto bit z mikrofonu (−${bleed} dB).` : 'Nagranie zapisane.') + (clipped ? ' Uwaga: w nagraniu jest przester – nagraj ciszej albo odsuń telefon.' : ''),
+        msg: silent && !dead ? 'Uwaga: nagranie jest bardzo ciche, prawie nic w nim nie słychać. Podejdź bliżej telefonu i nagraj jeszcze raz.' : silent ? 'Uwaga: w nagraniu nie ma dźwięku. Sprawdź, czy dostęp do mikrofonu w telefonie jest włączony, a mikrofon nie jest zasłonięty ani zajęty przez inną aplikację. Potem nagraj jeszcze raz.' : (bleed ? `Nagranie zapisane. Usunięto bit z mikrofonu (−${bleed} dB).` : 'Nagranie zapisane.') + (clipped ? ' Uwaga: w nagraniu jest przester – nagraj ciszej albo odsuń telefon.' : ''),
       }
       // W tle system może odciąć sieć – wyślij dopiero po powrocie do aplikacji (efekt wyżej).
       if (document.hidden) setPending({ ...p, deferred: true }); else await saveTake(p)
@@ -904,7 +913,7 @@ export default function Studio() {
                 {takeLoading === t.id ? <Loader2 size={18} className="spin" /> : playing === `take:${t.id}` ? <Pause size={18} /> : <Play size={18} style={{ marginLeft: 2 }} />}
               </button>
               <div className="grow"><div className="item-title small">{(t.meta.name as string) ?? 'Podejście'}</div>
-                <div className="item-sub">{pr ? (t.meta.active !== false ? `zastępuje ${fmtTime(pr.from)}–${fmtTime(pr.to)} w miksie` : 'wyłączona z miksu') : `${fmtTime(Number(t.duration_s ?? 0))}${isBase ? ' · w miksie' : ''}`}{t.meta.clipped ? ' · przester' : ''}{t.meta.silent ? ' · bez dźwięku' : ''}</div></div>
+                <div className="item-sub">{pr ? (t.meta.active !== false ? `zastępuje ${fmtTime(pr.from)}–${fmtTime(pr.to)} w miksie` : 'wyłączona z miksu') : `${fmtTime(Number(t.duration_s ?? 0))}${isBase ? ' · w miksie' : ''}`}{t.meta.clipped ? ' · przester' : ''}{t.meta.quiet ? ' · bardzo ciche' : t.meta.silent ? ' · bez dźwięku' : ''}</div></div>
               <button className="icon-btn" onClick={async () => { if (await ask({ title: pr ? 'Usunąć tę dogrywkę?' : 'Usunąć to podejście?', ok: 'Usuń', danger: true })) { if (playing === `take:${t.id}`) stopPlay(); await deleteAsset(t) } }} aria-label="Usuń"><Trash2 size={18} /></button>
             </div>
           )
