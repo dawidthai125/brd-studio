@@ -3,7 +3,7 @@ name: Strona www
 on:
   push:
     branches: [main]
-    paths: ['app/src/legal.ts', 'app/src/components/glyph.ts', 'scripts/build-site.mts', '.github/workflows/pages.yml']
+    paths: ['app/src/legal.ts', 'app/src/components/glyph.ts', 'scripts/build-site.mts', 'scripts/strona/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
   contents: read
