@@ -58,8 +58,8 @@ $$;
 
 create or replace function private.errors_purge() returns void
 language sql security definer set search_path = '' as $$
-  delete from public.client_errors where created_at < now() - interval '30 days';
-  delete from private.error_quota where day < (now() at time zone 'utc')::date - 1;
+  delete from public.client_errors where created_at < now() - interval '29 days'; -- zadanie działa raz na dobę, więc razem najwyżej 30 dni
+  delete from private.error_quota where day < (now() at time zone 'utc')::date;
 $$;
 do $$ begin
   if exists (select 1 from pg_extension where extname = 'pg_cron') then
