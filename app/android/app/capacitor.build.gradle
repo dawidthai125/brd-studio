@@ -8,6 +8,7 @@ android {
 }
 
 dependencies {
+    implementation project(':capacitor-community-in-app-review')
     implementation project(':capacitor-app')
     implementation project(':capacitor-device')
     implementation project(':capacitor-filesystem')

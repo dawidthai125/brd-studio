@@ -14,6 +14,7 @@ import { neededVocalGain, tooQuiet, VOCAL_GAIN_MAX, mono, fitPeak } from '../lib
 import { saveFile, saveToDevice } from '../lib/save'
 import { exportProject } from '../lib/backup'
 import { toMp3 } from '../lib/mp3'
+import { reviewMoment } from '../lib/review'
 import { ClipSheet } from '../components/Clip'
 import { denoise } from '../lib/denoise'
 import { mixDoneKey, STAGES, stageClass, stagesDone } from '../lib/stage'
@@ -711,6 +712,7 @@ export default function Studio() {
       const file = await toMp3(r.buffer).catch(() => toWav(r.buffer))
       await uploadAsset(file, 'master', id, { name: 'Master', lufs: r.lufs, true_peak: r.truePeak, target: loud, tone: r.tone, tone_gap: r.toneGap, duration: Math.round(r.buffer.duration) }, 'render')
       toast(`Master gotowy: ${String(r.lufs).replace('.', ',')} LUFS`)
+      reviewMoment()
       setMixedOnce(true); localStorage.setItem(mixDoneKey(id), '1')
     } catch (e) { toast(limitError(e) ?? errText(e), true) } finally { setBusy(null); setMasterStep('') }
   }
@@ -726,8 +728,8 @@ export default function Studio() {
     if (!toSave) return
     setSaveBusy(true)
     try {
-      if (where === 'device') { toast(`Zapisano: ${await saveToDevice(toSave.blob, toSave.name)}`); setToSave(null) }
-      else { const r = await saveFile(toSave.blob, toSave.name); if (r !== 'cancelled') setToSave(null); if (r === 'downloaded') toast('Plik zapisany w Pobranych') }
+      if (where === 'device') { toast(`Zapisano: ${await saveToDevice(toSave.blob, toSave.name)}`); setToSave(null); reviewMoment() }
+      else { const r = await saveFile(toSave.blob, toSave.name); if (r !== 'cancelled') { setToSave(null); reviewMoment() } if (r === 'downloaded') toast('Plik zapisany w Pobranych') }
     } catch (e) {
       const full = /space|storage|quota|ENOSPC|full/i.test(String((e as Error)?.message))
       toast(full ? 'Brak miejsca w telefonie – zapisz w chmurze.' : `Nie udało się zapisać pliku: ${errText(e)}`, true)

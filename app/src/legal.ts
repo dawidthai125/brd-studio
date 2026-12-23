@@ -7,7 +7,7 @@ export const OWNER = {
   nip: '8952035524',
   email: 'dawid.thai@int.pl',
 }
-export const UPDATED = '16 grudnia 2026'
+export const UPDATED = '23 grudnia 2026'
 
 export type Doc = { title: string; sections: [string, string[]][] }
 
@@ -32,6 +32,7 @@ export const TERMS: Doc = {
       'Płatność i odnawianie obsługuje App Store albo Google Play. Subskrypcja odnawia się automatycznie, dopóki nie anulujesz jej w ustawieniach sklepu najpóźniej 24 godziny przed końcem okresu.',
       'Anulowanie w okresie próbnym oznacza brak opłaty. Usunięcie aplikacji lub konta nie anuluje subskrypcji w sklepie.',
       'Zwroty płatności rozpatruje sklep (Apple lub Google) według swoich zasad.',
+      'Kody promocyjne: kod realizujesz w App Store albo Google Play według zasad sklepu. Kod jest jednorazowy, nie ma wartości pieniężnej, nie można go wymienić na pieniądze ani sprzedać i działa do daty podanej przy kodzie. Po okresie z kodu subskrypcja odnawia się według ceny planu, chyba że ją anulujesz. Możemy unieważnić kod użyty niezgodnie z tymi zasadami.',
     ]],
     ['4. BRD Coins', [
       'BRD Coins to jednostki w aplikacji. 1 moneta daje: dodatkowy arkusz tekstu w projekcie, 1 master więcej w tygodniowym limicie konta, dodatkową ścieżkę wokalu we wszystkich projektach albo kopię mastera w chmurze dla kolejnego projektu. Po udostępnieniu generowania bitów 1 moneta = 1 wygenerowany bit.',
@@ -83,6 +84,7 @@ export const PRIVACY: Doc = {
       'Zakupy: identyfikatory transakcji ze sklepu, stan subskrypcji i historia BRD Coins – do przyznania dostępu i rozliczeń (umowa i obowiązki prawne).',
       'Darmowy utwór: jednokierunkowe skróty adresu e-mail, identyfikatora logowania i identyfikatora telefonu – żeby darmowy utwór przysługiwał raz na osobę i telefon (prawnie uzasadniony interes: ochrona przed nadużyciami). Ze skrótu nie odczytujemy adresu ani identyfikatora telefonu. Nie używamy go do reklam ani śledzenia.',
       'Opis bitu i ustawienia (styl, tempo, nastrój) – do wygenerowania bitu.',
+      'Raporty błędów: gdy aplikacja napotka błąd, wysyła jego opis, wersję aplikacji i systemu oraz nazwę ekranu – żeby naprawiać awarie (prawnie uzasadniony interes). Bez danych konta, nagrań i adresu e-mail.',
       'Nie sprzedajemy danych, nie wyświetlamy reklam i nie śledzimy Cię między aplikacjami.',
     ]],
     ['3. Mikrofon', [
@@ -97,6 +99,7 @@ export const PRIVACY: Doc = {
     ['5. Jak długo', [
       'Dane konta i pliki przechowujemy do usunięcia konta. Usunięcie konta kasuje je od razu, a kopie zapasowe wygasają najpóźniej po 30 dniach.',
       'Wyjątek: skróty związane z darmowym utworem (pkt 2) przechowujemy 24 miesiące od jego rozpoczęcia, także po usunięciu konta, a potem kasujemy.',
+      'Raporty błędów kasujemy po 30 dniach.',
       'Dane o płatnościach możemy przechowywać dłużej, jeśli wymaga tego prawo podatkowe.',
     ]],
     ['6. Twoje prawa', [
