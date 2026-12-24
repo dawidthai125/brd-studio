@@ -124,8 +124,8 @@ page('poradniki.html', 'Poradniki: nagrywanie i miks w telefonie', `<h1>Poradnik
 page('regulamin.html', 'Regulamin', doc(TERMS))
 page('prywatnosc.html', 'Polityka prywatności', doc(PRIVACY))
 // Próbki na licencjach CC BY użyte w bitach z katalogu: autor, licencja i lista bitów.
-const PIANO = ['Rozbieg', 'Zaułek', 'Parkiet', 'Kruk', 'Kadr', 'Przylądek', 'Trybuna']
-const DRUMS = [...PIANO, 'Laser', 'Asfalt', 'Polana', 'Szept', 'Pustynia', 'Zasłona', 'Struna', 'Parada']
+const PIANO = ['Rozbieg', 'Zaułek', 'Parkiet', 'Kruk', 'Kadr', 'Przylądek', 'Trybuna', 'Szron', 'Lato', 'Zjawa', 'Krypta', 'Sopel', 'Silnik', 'Katedra']
+const DRUMS = [...PIANO.filter((b) => b !== 'Katedra'), 'Laser', 'Asfalt', 'Polana', 'Szept', 'Pustynia', 'Zasłona', 'Struna', 'Parada', 'Totem', 'Palma', 'Mgławica', 'Furia', 'Sprężyna', 'Obłok']
 page('licencje.html', 'Licencje próbek', `<h1>Licencje próbek</h1><p class="lead">W części bitów z katalogu BRD Studio grają instrumenty nagrane i udostępnione przez innych autorów. Dziękujemy.</p>
 <section><h2>Perkusja: MuldjordKit</h2><p>Autor: Lars Muldjord. Licencja: <a href="https://creativecommons.org/licenses/by/4.0/deed.pl">CC BY 4.0</a>. Próbki zostały zmiksowane i przetworzone.</p><p>Bity: ${DRUMS.join(', ')}.</p></section>
 <section><h2>Fortepian: Salamander Grand Piano V3</h2><p>Autor: Alexander Holm. Licencja: <a href="https://creativecommons.org/licenses/by/3.0/deed.pl">CC BY 3.0</a>. Próbki zostały zmiksowane i przetworzone.</p><p>Bity: ${PIANO.join(', ')}.</p></section>`, { desc: 'Autorzy i licencje próbek użytych w bitach z katalogu BRD Studio.' })
