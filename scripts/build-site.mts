@@ -39,7 +39,7 @@ ${head}
 <link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css"></head>
 <body><header><a class="brand" href="index.html">${logo}<span>BRD Studio</span></a><nav>${links}</nav></header>
 <main>${body}</main>
-<footer><p>${esc(OWNER.name)} · ${esc(OWNER.address)} · NIP ${esc(OWNER.nip)} · <a href="mailto:${esc(OWNER.email)}">${esc(OWNER.email)}</a></p></footer>
+<footer><p>${esc(OWNER.name)} · ${esc(OWNER.address)} · NIP ${esc(OWNER.nip)} · <a href="mailto:${esc(OWNER.email)}">${esc(OWNER.email)}</a> · <a href="licencje.html">Licencje próbek</a></p></footer>
 </body></html>
 `)
 }
@@ -123,6 +123,12 @@ page('poradniki.html', 'Poradniki: nagrywanie i miks w telefonie', `<h1>Poradnik
 <div class="cards">${GUIDES.map((g) => `<a class="card" href="${g.file}"><h3>${esc(g.title)}</h3><p>${esc(g.lead)}</p></a>`).join('')}</div>`, { desc: 'Poradniki BRD Studio: jak nagrać rap telefonem, jak zmiksować wokal z bitem i jak nagrywać bez słuchawek.' })
 page('regulamin.html', 'Regulamin', doc(TERMS))
 page('prywatnosc.html', 'Polityka prywatności', doc(PRIVACY))
+// Próbki na licencjach CC BY użyte w bitach z katalogu: autor, licencja i lista bitów.
+const PIANO = ['Rozbieg', 'Zaułek', 'Parkiet', 'Kruk', 'Kadr', 'Przylądek', 'Trybuna']
+const DRUMS = [...PIANO, 'Laser', 'Asfalt', 'Polana', 'Szept', 'Pustynia', 'Zasłona', 'Struna', 'Parada']
+page('licencje.html', 'Licencje próbek', `<h1>Licencje próbek</h1><p class="lead">W części bitów z katalogu BRD Studio grają instrumenty nagrane i udostępnione przez innych autorów. Dziękujemy.</p>
+<section><h2>Perkusja: MuldjordKit</h2><p>Autor: Lars Muldjord. Licencja: <a href="https://creativecommons.org/licenses/by/4.0/deed.pl">CC BY 4.0</a>. Próbki zostały zmiksowane i przetworzone.</p><p>Bity: ${DRUMS.join(', ')}.</p></section>
+<section><h2>Fortepian: Salamander Grand Piano V3</h2><p>Autor: Alexander Holm. Licencja: <a href="https://creativecommons.org/licenses/by/3.0/deed.pl">CC BY 3.0</a>. Próbki zostały zmiksowane i przetworzone.</p><p>Bity: ${PIANO.join(', ')}.</p></section>`, { desc: 'Autorzy i licencje próbek użytych w bitach z katalogu BRD Studio.' })
 page('usuwanie-konta.html', 'Usuwanie konta', `<h1>Usuwanie konta BRD Studio</h1>
 <section><h2>W aplikacji (od razu)</h2><p>Otwórz aplikację → Konto → Usuń konto → wpisz USUŃ i potwierdź. Konto i dane znikają natychmiast.</p></section>
 <section><h2>Bez aplikacji</h2><p>Napisz na <a href="mailto:${esc(OWNER.email)}?subject=Usuni%C4%99cie%20konta%20BRD%20Studio">${esc(OWNER.email)}</a> z adresu, którym logujesz się do BRD Studio, z tematem „Usunięcie konta BRD Studio”. Usuniemy konto w ciągu 14 dni i potwierdzimy to mailowo.</p></section>
