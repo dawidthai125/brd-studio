@@ -11,6 +11,8 @@ import { FreeCtx } from './components/free'
 import { blockAudioCapture, onScreenRecording } from './lib/capture'
 import { setOutputMuted } from './lib/audio'
 import { BackButton } from './components/BackButton'
+import { installErrorReporting } from './lib/report'
+import { ErrorScreen } from './components/ErrorScreen'
 import Login from './screens/Login'
 import Paywall from './screens/Paywall'
 import Projects from './screens/Projects'
@@ -109,11 +111,13 @@ function App() {
   )
 }
 
+installErrorReporting()
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <HashRouter>
       <BackButton />
-      <ToastProvider><App /></ToastProvider>
+      <ErrorScreen><ToastProvider><App /></ToastProvider></ErrorScreen>
     </HashRouter>
   </StrictMode>,
 )
