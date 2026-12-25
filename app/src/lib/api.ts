@@ -1,4 +1,5 @@
 // Jedno API dla ekranów. Na żywo: Supabase (RLS). Demo: localStorage + pliki w pamięci.
+import { pickSub, subUntil, subValid, type SubRow } from './sub'
 import { supabase, DEMO, fromThisServer } from './supabase'
 export { BEAT_GEN } from './supabase'
 import { synthDemoBeat } from './audio'
@@ -177,18 +178,16 @@ export async function getSubscription(): Promise<Subscription> {
   if (DEMO) return load().sub
   // Bez sieci: ostatni znany stan subskrypcji (ważność i tak liczona od daty „until”); bez kopii – ekran „Brak internetu”.
   return toSub(await cached('sub', async () => {
-    const { data, error } = await supabase!.from('subscriptions').select('status, trial_ends_at, current_period_end, auto_renew, plan').order('updated_at', { ascending: false }).limit(1)
+    const { data, error } = await supabase!.from('subscriptions').select('status, trial_ends_at, current_period_end, auto_renew, plan').order('updated_at', { ascending: false })
     if (error && isOffline(error)) throw error
     // Chwilowy błąd serwera to nie „brak subskrypcji” – paywall wyrzuciłby z projektu w trakcie pracy.
     if (error) return cacheRead<SubRow>('sub') ?? null
-    return (data?.[0] as SubRow) ?? null
+    return pickSub((data ?? []) as SubRow[])
   }))
 }
-type SubRow = { status: string; trial_ends_at: string | null; current_period_end: string | null; auto_renew: boolean | null; plan: string | null } | null
-function toSub(r: SubRow): Subscription {
+function toSub(r: SubRow | null): Subscription {
   if (!r) return { active: false, status: 'none', until: null }
-  const until = r.current_period_end ?? r.trial_ends_at
-  const active = ['trial', 'active', 'grace'].includes(r.status) && !!until && new Date(until) > new Date()
+  const until = subUntil(r), active = subValid(r)
   return { active, status: r.status === 'trial' ? 'trial' : active ? 'active' : 'expired', until, autoRenew: r.auto_renew !== false, plan: r.plan === 'yearly' ? 'yearly' : 'monthly' }
 }
 // ---------- darmowy utwór bez karty: jeden na osobę i telefon ----------
