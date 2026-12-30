@@ -1,20 +1,16 @@
 // Google Play Real-time Developer Notifications (Pub/Sub push).
-// Uwierzytelnienie: ?token= z sekretem RTDN_TOKEN (adres push ustawia się w Google Cloud Pub/Sub).
+// Uwierzytelnienie: sekret w adresie push i podpis Google (auth.ts).
 import { admin, handler, json } from '../_shared/common.ts'
 import { isPermanent } from '../_shared/google-errors.ts'
 import { applyGoogleSubscription, googlePackState } from '../_shared/store.ts'
+import { pushAuth } from './auth.ts'
 
-function same(a: string, b: string) {
-  if (a.length !== b.length) return false
-  let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i)
-  return d === 0
-}
+const auth = pushAuth((name) => Deno.env.get(name))
 
 Deno.serve(handler(async (req) => {
   if (req.method !== 'POST') return json({ error: 'method' }, 405)
-  const expected = Deno.env.get('RTDN_TOKEN')
-  const got = new URL(req.url).searchParams.get('token') ?? ''
-  if (!expected || !same(got, expected)) return json({ error: 'forbidden' }, 403)
+  const denied = await auth(req)
+  if (denied) return denied
   const b = await req.json().catch(() => null)
   const raw = b?.message?.data
   const n = decode(raw)
