@@ -2,6 +2,7 @@
 // Zapis do bazy przez funkcje store_* (migracja 8). Sekrety tylko w zmiennych środowiskowych Supabase.
 import type { JWSTransactionDecodedPayload, ResponseBodyV2DecodedPayload } from 'npm:@apple/app-store-server-library@3.1.0'
 import { AppleVerifier } from './apple-jws.ts'
+import { GoogleApiError, purchaseGone } from './google-errors.ts'
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
 
 // Publiczny certyfikat główny Apple (SHA-256 63:34:3A:BF:…:91:79), pobrany z apple.com/certificateauthority.
@@ -123,8 +124,9 @@ async function gapi(path: string, method = 'GET') {
   const r = await fetch(`https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${PACKAGE_NAME}/${path}`, {
     method, headers: { Authorization: `Bearer ${await googleAccessToken()}`, 'Content-Type': 'application/json' }, body: method === 'POST' ? '{}' : undefined,
   })
-  if (!r.ok) throw new Error(`google_api_${r.status}: ${(await r.text()).slice(0, 200)}`)
-  return r.status === 204 ? {} : r.json().catch(() => ({}))
+  if (!r.ok) throw new GoogleApiError(r.status, (await r.text()).slice(0, 200))
+  // Ucięta odpowiedź na odczyt to błąd: pusty obiekt wyglądałby jak wygasła subskrypcja.
+  return method === 'GET' ? r.json() : r.json().catch(() => ({}))
 }
 
 const G_STATUS: Record<string, string> = {
@@ -134,15 +136,36 @@ const G_STATUS: Record<string, string> = {
 
 // owner = null: wywołanie z powiadomienia (RTDN) – właściciel z bazy lub z obfuscatedExternalAccountId.
 export async function applyGoogleSubscription(db: SupabaseClient, owner: string | null, token: string) {
-  const s = await gapi(`purchases/subscriptionsv2/tokens/${encodeURIComponent(token)}`)
+  const read = () => gapi(`purchases/subscriptionsv2/tokens/${encodeURIComponent(token)}`)
+  let s = await read()
+  if (owner) return await writeGoogleSubscription(db, owner, token, s)
+  // Powiadomienie (także spóźnione lub ponowione) zapisuje stan odczytany teraz, a nie treść powiadomienia. Po zapisie
+  // sprawdzamy, czy stan w Google się nie zmienił: inaczej wolniejsze z dwóch powiadomień cofnęłoby nowszy zapis.
+  for (let i = 0; i < 3; i++) {
+    // Subskrypcja zastąpiona nowym planem ma ten sam wiersz co nowa, więc jej wygaśnięcie nie może go nadpisać.
+    if (s.canceledStateContext?.replacementCancellation) return { replaced: true }
+    const result = await writeGoogleSubscription(db, null, token, s)
+    const next = await read()
+    if (stateKey(next) === stateKey(s)) return result
+    s = next
+  }
+  throw new Error('google_state_changing')
+}
+
+// deno-lint-ignore no-explicit-any
+type GoogleSubscription = any
+const stateKey = (s: GoogleSubscription) => JSON.stringify([s.subscriptionState, s.lineItems, s.latestOrderId, s.linkedPurchaseToken, s.canceledStateContext])
+
+async function writeGoogleSubscription(db: SupabaseClient, owner: string | null, token: string, s: GoogleSubscription) {
   const item = s.lineItems?.[0] ?? {}
   const acct = s.externalAccountIdentifiers?.obfuscatedExternalAccountId as string | undefined
   if (owner && acct && acct.toLowerCase() !== owner.toLowerCase()) throw new Error('account_mismatch')
   const original = (s.linkedPurchaseToken as string | undefined) ?? token
   let who = owner ?? acct ?? null
   if (!who) {
-    const { data } = await db.from('subscriptions').select('owner_id').eq('platform', 'android').in('original_tx_id', [token, original]).maybeSingle()
-    who = data?.owner_id ?? null
+    const { data, error } = await db.from('subscriptions').select('owner_id').eq('platform', 'android').in('original_tx_id', [token, original]).limit(1)
+    if (error) throw error
+    who = data?.[0]?.owner_id ?? null
   }
   if (!who) throw new Error('owner_unknown')
   const expires = item.expiryTime ? new Date(item.expiryTime) : null
@@ -171,7 +194,7 @@ export async function googlePackState(token: string): Promise<{ productId: strin
     try {
       const p = await gapi(`purchases/products/${productId}/tokens/${encodeURIComponent(token)}`)
       return { productId, state: p.purchaseState, orderId: p.orderId }
-    } catch { /* inny produkt */ }
+    } catch (e) { if (!purchaseGone(e)) throw e /* inny produkt */ }
   }
   return null
 }
